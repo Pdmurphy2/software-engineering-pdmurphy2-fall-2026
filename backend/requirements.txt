@@ -1,16 +1,22 @@
+# Pinned to exact versions verified working in this project (see the build
+# log / NOTES.md), not guessed. These are our direct dependencies only —
+# their own sub-dependencies (starlette, pydantic, click, ...) aren't
+# pinned here; that's what a full lockfile would be for, which is more
+# machinery than a one-week project needs.
+
 # web framework + the server that actually runs it
-fastapi
-uvicorn[standard]
+fastapi==0.141.1
+uvicorn[standard]==0.53.0
 
 # database: ORM/toolkit, migrations, and the actual Postgres driver
-sqlalchemy
-alembic
-psycopg[binary]
+sqlalchemy==2.0.54
+alembic==1.20.0
+psycopg[binary]==3.3.6
 
 # typed config from environment variables / .env
-pydantic-settings
+pydantic-settings==2.15.0
 
 # testing, and an HTTP client (used by FastAPI's TestClient now, and by
 # our own provider adapters from chunk 2 onward)
-pytest
-httpx
+pytest==9.1.1
+httpx==0.28.1
