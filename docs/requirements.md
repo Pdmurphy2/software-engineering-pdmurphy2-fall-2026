@@ -46,7 +46,7 @@ A web application that takes a route, a departure time, and a travel mode, then:
 - Native mobile apps
 - Locations outside the continental United States
 
-**Future candidates:** departure-time optimizer, road conditions (e.g., state DOT feeds), multi-day hiking itineraries, community trip reports.
+**Future candidates:** departure-time optimizer, road conditions (e.g., state DOT feeds), multi-day hiking itineraries, community trip reports, chained multi-leg trips (drive to trailhead → hike out-and-back → drive home) — see ADR-013 for why this is deferred rather than built.
 
 ### 1.4a This week's build (V1 slice)
 
@@ -55,18 +55,21 @@ the one-week solo build is a slice of it — same relationship as the `parking/`
 built-vs-specified components (see `AGENTS.md`). Everything below is still true as a requirement;
 "cut" means not built yet, not abandoned.
 
-**Built:** FR-1, FR-2, FR-4, FR-7 (hiking length limit only), FR-10, FR-11, FR-12, FR-17, FR-18,
-FR-20, FR-21, FR-22, FR-23, FR-24, FR-25, FR-28, FR-29, FR-31, FR-32, FR-33, FR-53, FR-54, FR-56.
+**Built:** FR-1, FR-2, FR-3, FR-4, FR-7, FR-8, FR-9, FR-10, FR-11, FR-12, FR-15 (out-and-back),
+FR-17, FR-18, FR-20, FR-21, FR-22, FR-23, FR-24, FR-25, FR-28, FR-29, FR-31, FR-32, FR-33, FR-53,
+FR-54, FR-56.
 
 **Stretch — built only if the week allows, cut first if not:** FR-26 (NWS hourly fallback), FR-27
 (NWS alerts), FR-34 (elevation profile), FR-35 (refresh), FR-55 (quota-stop at 95%).
 
-**Cut, specified only for this build:** FR-3 (mode toggle — hiking only this week, no driving),
-FR-5, FR-6 (full coverage validation), FR-8–9 (driving), FR-13–16 (rest time, GPX, out-and-back,
-stop durations), FR-19, FR-30, FR-36, FR-37 (units toggle), FR-38–52 (accounts, notifications,
-admin, NWS sync worker), FR-57.
+**Cut, specified only for this build:** FR-5, FR-6 (full coverage validation — narrowed to graceful
+"no route found" handling instead, see ADR-014), FR-13–14, FR-16 (rest time, GPX, stop durations),
+FR-19, FR-30, FR-36, FR-37 (units toggle), FR-38–52 (accounts, notifications, admin, NWS sync
+worker), FR-57.
 
-Mode: hiking is the flagship mode for this build, not driving — see ADR-010 in `docs/decisions.md`.
+Mode: both driving and hiking are built this week — see ADR-015 in `docs/decisions.md` (supersedes
+ADR-010's hiking-only call). Whether a drive and a hike combine into one chained trip or stay two
+separate trips is still open — see ADR-015.
 This reverses ADR-002's default; the reasoning for the reversal is in that ADR, not here.
 
 ### 1.5 Definitions

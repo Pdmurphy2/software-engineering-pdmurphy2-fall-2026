@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-routeweather}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-routeweather}
+      POSTGRES_DB: ${POSTGRES_DB:-routeweather}
+    ports:
+      # 5433 on the host, not 5432 — avoids colliding with any other local
+      # Postgres (this bit us once already with a leftover container)
+      - "5433:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-routeweather}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: ./backend
+    environment:
+      # inside the Docker network, services reach each other by service name
+      # ("db"), not "localhost" — a different URL than app/core/config.py's
+      # default, which is for running the app directly on the host
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-routeweather}:${POSTGRES_PASSWORD:-routeweather}@db:5432/${POSTGRES_DB:-routeweather}
+      ORS_API_KEY: ${ORS_API_KEY}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:

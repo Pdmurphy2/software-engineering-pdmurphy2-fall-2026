@@ -1,0 +1,16 @@
+# web framework + the server that actually runs it
+fastapi
+uvicorn[standard]
+
+# database: ORM/toolkit, migrations, and the actual Postgres driver
+sqlalchemy
+alembic
+psycopg[binary]
+
+# typed config from environment variables / .env
+pydantic-settings
+
+# testing, and an HTTP client (used by FastAPI's TestClient now, and by
+# our own provider adapters from chunk 2 onward)
+pytest
+httpx

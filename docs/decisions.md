@@ -298,6 +298,100 @@ instead of guessing an endpoint offset.
 
 ---
 
+## ADR-013: Single-leg hiking trips only; no drive-to-trailhead chaining this week
+- **Status:** Superseded by ADR-015
+- **Date:** 2026-09-19
+
+### Context
+Pat raised a real scenario he thinks the instructor may have in mind: drive from A to B (trailhead),
+hike B to C and back to B, drive B to A home. That's a genuine, common real-world hiking day, and a
+fair reading of why the instructor cares about weather-along-a-route at all — the whole day is
+exposed, not just the hike.
+
+Building it literally — one trip spanning drive/hike/hike/drive legs — is a bigger feature than
+anything currently specified: a trip becomes an ordered list of legs, each with its own mode, each
+needing its own checkpoint generation and window evaluation, stitched into one combined result. It
+also reintroduces driving mode, which ADR-010 just cut for the week.
+
+### Decision
+Keep trips single-leg. The hiking trip we build starts and ends at the trailhead — which already
+covers the actual hike, the part of the day with the most weather and timing uncertainty over hours
+in exposed terrain. The drive to get there is short, its forecast is comparatively stable, and it's
+reasonably left to whatever the driver normally checks before leaving. FR-15 (out-and-back) is
+promoted from cut to **built** this week specifically because it's the part of Pat's scenario that
+*is* in scope — hike out to a point, hike back — and it's cheap (§4.2: append the reversed geometry).
+
+The full chained scenario goes in `docs/requirements.md` §1.4's Future candidates, not silently
+dropped. `TravelTimeModel` stays a plain Tobler module, not an interface, per `AGENTS.md`'s rule
+against building an interface for an implementation that doesn't exist yet — if driving and leg-
+chaining get built later, the interface gets extracted then.
+
+### Consequences
+- If asked directly about the drive-to-trailhead piece, the honest answer is "scoped out on purpose,
+  here's why, and here's how the design would extend" (an ordered list of legs reusing the same
+  checkpoint/window/severity pipeline per leg) — a design-thinking answer, not a gap.
+- Out-and-back needs to land in chunk 2 or 3 (route/travel-time), not bolted on later.
+
+---
+
+## ADR-014: No exhaustive trail-coverage check; rely on two spikes plus graceful failure
+- **Status:** Accepted
+- **Date:** 2026-09-19
+
+### Context
+Pat asked whether to verify OSM/ORS coverage across "most" Colorado trails before committing to
+hiking. There's no bounded way to check that — no authoritative list of "all Colorado trails" to
+test against, and a large batch of exploratory ORS calls spends both time and a chunk of the daily
+quota checking something without a clear pass/fail line.
+
+### Decision
+Don't attempt broad coverage verification. Rely on the two spikes already done (ADR-010, ADR-012:
+one flat trail, one steep alpine trail, both real OSM data) plus the fact that we control which
+trail(s) get demoed — the interview is "walk through code that works," not "type in an arbitrary
+trail live." The actual robustness need is graceful failure when a route genuinely isn't found (the
+`docs/design.md` §3 failure policy already specifies this: return an error, no partial results), not
+pre-validated coverage. Build that error path as part of the ORS adapter chunk instead of spending
+time on more spot checks.
+
+### Consequences
+- Two named, pre-verified demo trails (Montrose Riverway, Blue Lakes) are the ones to actually use
+  for any walkthrough or recording.
+- If a random trail fails during a live demo, the failure needs to look intentional (a clear
+  `ROUTE_NOT_FOUND` message per `docs/design.md` §7.5), not like a crash — that's the real mitigation,
+  and it was already specified, just needs to actually get built and tested.
+
+---
+
+## ADR-015: Build driving alongside hiking; supersedes ADR-013
+- **Status:** Accepted
+- **Date:** 2026-09-19
+
+### Context
+Pat corrected ADR-013: the professor will assign an arbitrary Colorado trail live, and the real
+scenario needs the drive to the trailhead planned too, not just the hike. Driving is not optional
+scope — it's required.
+
+### Decision
+Build both modes this week. FR-3 (mode choice), FR-8, FR-9 (driving route and duration) move from
+cut to built. Driving needs a `DrivingTimeModel`: distribute each ORS step's `duration` across its
+geometry segments proportionally by length (design.md §4.1) — no elevation needed, and the Montrose
+spike already confirmed ORS returns `steps` with `distance`/`duration`/`way_points` in the shape that
+needs. With two real implementations now (Tobler, driving), `TravelTimeModel` as an interface is
+justified per `AGENTS.md`'s own rule, not speculative — it wasn't when ADR-013 said to skip it.
+
+Still open, not decided here: whether a drive and a hike are planned as two **separate** trips (mode
+toggle, cheap, matches `docs/design.md` as written) or **chained** into one trip with a combined
+timeline (new ordered-legs data model). Asked Pat directly rather than picking.
+
+### Consequences
+- `docs/requirements.md` §1.4a: FR-3, FR-8, FR-9 move to Built.
+- Since the professor is expected to test an arbitrary live trail lookup, `ROUTE_NOT_FOUND` handling
+  and the map-click fallback (FR-2, for when the geocoder can't find a trail by name) are load-bearing
+  for the actual demo now, not a defensive nice-to-have — ADR-014's decision doesn't change, but the
+  reason it matters got more concrete.
+
+---
+
 ## Pending decisions (to resolve during the feasibility spike)
 - Open-Meteo batch size per request.
 - ~~Whether HRRR-specific requests reveal the native horizon via null values.~~ Resolved: ADR-009 —

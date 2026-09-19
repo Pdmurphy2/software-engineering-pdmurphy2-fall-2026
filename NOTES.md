@@ -59,3 +59,24 @@ build," and the honest answer is probably in here).
   Colorado trail live, and the realistic scenario includes the drive there. ADR-013 (hiking-only)
   superseded by ADR-015 (both modes). Good reminder that a scope call made from a guess about intent
   should get checked against the actual person before it hardens into three ADRs of reasoning.
+- ADR-015's open question resolved: Pat wants the drive and the hike planned as two separate trips
+  (not chained). The "one combined timeline summary" he also wants doesn't need a schema change —
+  the drive's arrival becomes the hike's departure time, so both trips' checkpoints already line up
+  chronologically; the frontend just concatenates two already-fetched trip results and takes the max
+  severity. No `linked_trip_id` column, no new FR, no new ADR — this is display composition, not a
+  data model question.
+- No `pip` on this machine at all (not even `python3 -m pip`), and `python3 -m venv` fails too
+  (needs `python3.12-venv`, needs sudo, no passwordless sudo here). Built and tested everything
+  inside Docker instead of a local venv — works fine, just means the fast local-iteration loop isn't
+  available unless Pat runs the apt install himself.
+- `alembic` and `pytest` invoked as bare console-script commands don't add the working directory to
+  Python's import path; `from app...` imports then fail with `ModuleNotFoundError`. `python -m alembic`
+  / `python -m pytest` fixes it (the `-m` flag is what adds cwd to `sys.path`). Hit this for real on
+  the first migration run — see `CLAUDE.md`'s Running It section, now corrected.
+- Docker Desktop hung mid-session (buildx driver errors, then port-forwarding timeouts, then wouldn't
+  start at all) and needed a Task Manager kill + relaunch, which triggered an auto-update that fixed
+  it. Total detour: a while. Nothing about our code caused it or was lost — everything was already
+  written and saved before Docker even entered the picture. Lesson for future sessions: if Docker
+  starts throwing daemon-connection errors on a command that worked moments before, it's the
+  environment, not the compose file — stop retrying the same command and check `docker info` /
+  suggest a Desktop restart instead of iterating.

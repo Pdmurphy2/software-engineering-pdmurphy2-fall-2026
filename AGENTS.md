@@ -1,0 +1,77 @@
+# Working Agreement
+
+How the human (Pat) and the agent (Claude) work together in this repository.
+Repository mechanics — stack, how to run things, current status — live in `CLAUDE.md`.
+
+This project follows the course field guide at
+https://wmacevoy.github.io/software-engineering-wmacevoy-fall-2026/, and this file borrows its
+shape from that repo's own `AGENTS.md`. Two differences, stated up front so neither of us has to
+guess later: this is a solo project, not a team, so "review" means Pat reading a diff before it's
+committed, not a pull request; and there is no CI-enforced conformance checker or commit-signing
+registry here — the discipline is the conversation itself.
+
+## Why this repo exists
+
+Pat needs to explain this code, unrehearsed, in a mock software engineering interview. Working code
+he cannot explain is a liability here, not an asset. Every choice below optimizes for comprehension
+first, completeness second.
+
+## Who owns this
+
+Pat owns the structure and has final say on every decision. Claude authors and advises. Everything
+Claude writes is a draft until Pat has read it and understands it — not just accepted it, understood
+it. The test for a change is not "does it work," it's "can Pat explain why this line is here."
+
+## Comments — this repo's rule, not the field guide's
+
+The field guide says comment only the *why* and match the file's existing density. **This repo does
+it differently, on purpose:** each logical block gets a short comment (one or two lines) stating what
+the block does, and inline comments where a specific line is genuinely non-obvious. Reason: Pat is
+studying this code to narrate it from memory, and a block-level label is a faster index for that than
+having to re-derive intent from the code alone. Keep it tight — a comment is a landmark, not a
+paraphrase of every line, and it still doesn't replace naming things clearly.
+
+## Scope discipline
+
+One week, solo. Every abstraction has to earn its place:
+
+- Build an interface only where there are two real implementations or a stated fallback (e.g.
+  `TravelTimeModel` has driving and hiking; that's real). Don't build one for something with a single
+  implementation and no near-term second one.
+- No speculative structure: no config value nobody varies, no layer for a requirement that isn't in
+  `docs/requirements.md`.
+- Accounts, notifications, the admin panel, and the APScheduler worker are cut from this week's
+  build. `docs/design.md` still describes them — they're specified, not built, same as the
+  `parking/` example project's unbuilt components. Say so in `docs/requirements.md` /
+  `docs/design.md` rather than deleting the spec.
+- Docker and a database are course requirements, not optional — plain PostgreSQL, not PostGIS (no
+  spatial extension needed for what we're building this week; alert-area matching, the one thing
+  that wanted PostGIS, is itself cut for the week). `docker compose up` brings up `db` + `api`;
+  the frontend runs locally with `npm run dev` for fast iteration, and gets containerized later if
+  time allows.
+- Boring over clever. The version a classmate could read a month from now and still explain.
+
+## Process
+
+Work happens in small, explainable chunks — roughly one module plus its tests per pass, not one file
+and not the whole pipeline at once:
+
+1. Agree on the chunk and which requirement ID(s) it satisfies.
+2. Write the test(s) first where practical; confirm they fail for the right reason.
+3. Write the minimal code to pass them.
+4. Walk through the diff out loud — what each block does and why it's shaped that way.
+5. Pat reads the code himself, asks questions, flags anything he can't yet explain.
+6. Commit, referencing the requirement ID, once Pat can explain it. Pat runs the actual `git add` /
+   `git commit` himself, by design — Claude proposes a message, doesn't stage or commit.
+
+Propose before restructuring — moving directories or swapping a library is a conversation first, not
+a silent diff. Say what got cut from a chunk and why; a silent omission is worse than naming it.
+
+Log anything worth remembering in `NOTES.md` as it happens — a gotcha, a dead end, a small in-the-
+moment call — rather than trying to reconstruct it later. Promote it to an ADR in `docs/decisions.md`
+only if it turns out to be load-bearing.
+
+## Advising
+
+One recommendation and the reason it wins, not a menu. State plainly what's uncertain. Never assert
+something about this code without having opened the file to check.
