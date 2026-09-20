@@ -392,6 +392,180 @@ timeline (new ordered-legs data model). Asked Pat directly rather than picking.
 
 ---
 
+## ADR-016: Correction to ADR-010's trailhead coordinates
+- **Status:** Superseded by ADR-017
+- **Date:** 2026-09-21
+
+### Context
+Pat, who lives in Montrose, recognized the demo trail on the live map didn't match the real Montrose
+Riverway Trail North Trailhead he knows locally — the route was following North Townsend Ave/US 550
+south of downtown, not the actual trail. He located the real trailhead on Google Maps, north of
+downtown near US 50.
+
+ADR-010 geocoded "1631 N Townsend Ave" through ORS's own geocoder, which fell back to a street-level
+match (not address-level) at (38.483141, -107.882607) — confirmed real and routable at the time, but
+never actually the trailhead. Cross-checked the same address against OpenStreetMap's Nominatim
+geocoder, which resolves it to (38.4936, -107.8939), about 1.5 km north-northwest. Routing from that
+corrected point immediately returns "Head southeast on North Townsend Avenue, **US 50**" — matching
+Pat's screenshot exactly (the wrong point was near US *550*, a different road).
+
+### Decision
+The real trailhead is (38.4936, -107.8939). Confirmed routable (foot-hiking, real elevation, ORS
+`round_trip`) and paired with the existing Riverbottom Park destination: 4.3 km, in range for a demo.
+Not yet changed in the frontend's default coordinates — Pat is deciding whether to switch now or
+alongside other polish.
+
+### Consequences
+- ORS's Pelias geocoder is demonstrably less reliable for exact street addresses than OSM's own
+  Nominatim in this area; worth cross-checking geocoded points against a second source before trusting
+  them as "the" location for anything address-specific, not just routable-at-all.
+- The original demo trail (old coordinates) is still a real, walkable route — just not signed as this
+  particular trail. Not a bug in any code; a wrong assumption about a specific data point.
+
+---
+
+## ADR-017: Second correction — the real trailhead is on Tributary Street, not the highway
+- **Status:** Accepted
+- **Date:** 2026-09-21
+
+### Context
+ADR-016's fix (an address-level geocode of "1631 N Townsend Ave") was an improvement — it moved off
+the wrong road — but still wasn't right. Pat's screenshots showed the real trailhead pin sitting on
+Tributary Street itself, by the river parking area, not out on the highway a block away. Address
+geocoding gets you *a* point associated with an address; it doesn't know where a specific trailhead
+parking area actually is relative to that address.
+
+Geocoded "Tributary Street, Montrose, CO" directly via Nominatim (two segments returned; used the one
+tagged `highway=service`, i.e. an actual parking/access road, at 38.4884127, -107.8953666), and
+cross-checked against a nearby named landmark visible in Pat's screenshot ("Trattoria Di Sofia",
+38.4880477, -107.8947198) — both cluster in the same spot, consistent with each other.
+
+Tested it two ways before trusting it: a `round_trip` from the point starts "Head east on Tributary
+Street" (matches the screenshot exactly), and a real route to Riverbottom Park is a long chain of
+*unnamed* turns (`name: "-"` on nearly every step) — the signature of an actual unnamed trail path,
+not named city streets. The previous (ADR-016) route stayed on named streets almost the whole way.
+That contrast, not just the starting point matching, is what makes this one trustworthy.
+
+### Decision
+Trailhead is (38.4884127, -107.8953666). `frontend/src/App.tsx`'s `DEFAULT_ORIGIN` updated to match.
+Distance to Riverbottom Park: 3.76 km, back in the original demo's size range.
+
+### Consequences
+- Two corrections to the same data point in one session is a real lesson, not just noise: geocoding
+  an *address* answers "where is this address," not "where does this specific trail actually start."
+  For a named trailhead, the reliable signal was the *shape of the route* (named streets vs. an
+  unnamed path) plus a local human confirming it against what's really there — not a geocoder result
+  on its own, however precise-looking the coordinates are.
+- ADR-016 is superseded, not deleted — its own reasoning was sound given what was checked at the time;
+  it just wasn't checked enough.
+
+---
+
+## ADR-018: Backcountry trailhead, not an in-town trail, is the default; validated across 4 real trails
+- **Status:** Accepted
+- **Date:** 2026-09-21
+
+### Context
+ADR-017's Montrose fix was geographically correct but routes imperfectly: the real trail runs parallel
+to streets for a stretch, and ORS's `foot-hiking` profile doesn't strongly prefer it over the road
+network there — a real limitation of a free, general-purpose routing engine on an in-town, street-
+adjacent trail, not a bug in this app. Pat asked to (a) default to real backcountry trails instead,
+keeping the in-town case as a documented, disclaimed possibility rather than the default, and (b)
+confirm this actually generalizes beyond one lucky trail.
+
+Method, learned from the Montrose debugging: don't trust a geocoded guess. Query OSM's Overpass API
+directly for real, named trail geometry, pick origin/destination points taken *from that geometry*
+(not estimated), then confirm with ORS that the resulting route stays on the named trail.
+
+Tested four real, named Colorado trails this way, in four different regions:
+
+| Trail | Distance | Ascent | Route instructions |
+|---|---|---|---|
+| Blue Lakes Trail #201 (Sneffels Wilderness) | 3.88 km | 431 m | 100% "Blue Lakes Trail #201" |
+| Hanging Lake Trail (Glenwood Canyon) | 1.44 km | 309 m | 100% "Hanging Lake Trail" |
+| Maroon Lake → West Maroon Trail (Aspen) | 2.81 km | 221 m | 100% named trail segments (Maroon Lake Trail, Scenic Loop Trail, Maroon-Snowmass Trail, West Maroon Trail — real trail junctions, zero streets) |
+| Chautauqua → Royal Arch Trail (Boulder) | 0.48 km | 69 m | 100% "Bluebell Road Trail" / "Royal Arch Trail" |
+
+Every instruction on every one of these names an actual trail — never a street. Direct contrast with
+ADR-017's Montrose route, which spent real distance on North Grand Avenue, North Maple Avenue, and
+Riverbottom Drive.
+
+### Decision
+`frontend/src/App.tsx`'s default trip is now Blue Lakes Trail #201 (trailhead to a point ~1/3 of the
+way toward the lakes), `out_and_back` defaulting to on. In-town trails like Montrose Riverway remain
+fully supported and real — the app doesn't restrict what a user can enter — but aren't the one-click
+default, since ORS's routing quality for them is genuinely inconsistent through no fault of the app.
+
+### Consequences
+- The hiking pipeline is now validated end-to-end (real route, real elevation, real checkpoints) on
+  five real Colorado trails total across this project (Montrose Riverway, Blue Lakes, Hanging Lake,
+  Maroon Bells, Chautauqua) — good evidence this generalizes, not a single lucky case.
+- If an in-town or street-adjacent trail is ever demoed live, the honest caveat is: real, legal,
+  possibly not the most direct/scenic path a local would take — worth saying once if it comes up,
+  not hidden.
+
+---
+
+## ADR-019: Default hike extended to the real Lower Blue Lake
+- **Status:** Accepted
+- **Date:** 2026-09-21
+
+### Context
+ADR-018's default stopped about a third of the way in, short of an actual destination, so Pat asked to
+extend it to Lower Blue Lake itself for a more complete demo. The single OSM way for "Blue Lakes Trail
+#201" runs well past Lower Blue Lake (routing to its literal endpoint reaches 3731m / 7.65 km one way
+— past Lower Blue Lake's published ~10,980 ft, likely near the upper lakes or the pass), so the actual
+endpoint of the OSM way isn't the same as "the lake."
+
+Found the real point by looking at the route's own elevation profile rather than guessing further
+along the way: a lake sits in a flat basin, so it shows up as a plateau in elevation, not a point on a
+slope. Found one at ~3360 m starting around 4.9 km in — close to Lower Blue Lake's published elevation
+(~10,980 ft ≈ 3347 m). Routed to a point in the middle of that plateau: 3.09 miles, matching the
+commonly-cited "roughly 3 miles to Lower Blue Lake" closely, still 100% on "Blue Lakes Trail #201."
+
+### Decision
+`DEFAULT_DESTINATION` is (38.002885, -107.816312) — 4.98 km / 527.8 m ascent one-way from the
+trailhead, ~10 km / ~1hr40min round trip with `out_and_back` on.
+
+### Consequences
+- Distance and elevation are close matches to independently published figures for Lower Blue Lake, not
+  just "a point on the right trail" — good grounds to actually call this the lake in a demo, not just
+  a nearby stand-in.
+- Confirms the general lesson again: when a specific real destination matters (not just "somewhere on
+  the trail"), checking the *shape* of the data (an elevation plateau, a distance match) beats trusting
+  a single coordinate at face value, the same pattern as ADR-016 through ADR-018.
+
+---
+
+## ADR-020: Final nudge — closest the real trail gets to Lower Blue Lake's mapped shoreline
+- **Status:** Accepted
+- **Date:** 2026-09-21
+
+### Context
+Pat's screenshot after ADR-019 showed the destination sitting right where the trail crosses the
+outlet river, just short of the lake itself — asked for one more nudge to actually reach it. Rather
+than guess a slightly different point, queried OSM directly for the real "Lower Blue Lake" water
+polygon (`natural=water`, 86-point shoreline) and checked every point on the actual route geometry
+against every point on that shoreline — not just the nearest single landmark, the full lake outline.
+
+Closest approach found: 99 m, at one specific route point. The trail does not come closer than that
+anywhere nearby — it crosses the river and continues along the far side without hugging the shore.
+That's a property of the real, mapped trail, not a search that stopped early.
+
+### Decision
+`DEFAULT_DESTINATION` is (38.002891, -107.815990) — 3.11 mi one-way, same elevation profile as
+ADR-019, still 100% on "Blue Lakes Trail #201." This is presented as "Lower Blue Lake" honestly: as
+close as the real trail gets, not literally standing at the water's edge.
+
+### Consequences
+- Demonstrates the same verification pattern one more time, now checked against a real polygon instead
+  of an inferred landmark — the strongest version of this check used across ADR-016 through ADR-020.
+- If asked in an interview "does it reach the lake exactly," the honest answer is "within 99 meters,
+  which is where the real trail actually stops hugging the shore" — a better answer than either a false
+  "yes, exactly" or leaving the discrepancy unexplained.
+
+---
+
 ## Pending decisions (to resolve during the feasibility spike)
 - Open-Meteo batch size per request.
 - ~~Whether HRRR-specific requests reveal the native horizon via null values.~~ Resolved: ADR-009 —

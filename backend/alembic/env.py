@@ -4,6 +4,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app.core.config import settings
+from app.db.models import Base
 
 config = context.config
 
@@ -15,9 +16,11 @@ config.set_main_option("sqlalchemy.url", settings.database_url)
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# no models yet (see versions/0001_initial.py) — target_metadata stays None
-# until a chunk actually introduces a SQLAlchemy model to autogenerate against
-target_metadata = None
+# lets `alembic revision --autogenerate` diff the real models against the
+# database; migrations in this repo are still hand-written (simpler to
+# read and explain than trusting a diff), but this is what autogenerate
+# would need if that ever changes
+target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:

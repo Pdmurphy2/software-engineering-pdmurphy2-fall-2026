@@ -1,0 +1,100 @@
+.app {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+/* Leaflet needs an explicit height on its container, or it renders as a
+   0px-tall box with nothing visible */
+.map {
+  height: 400px;
+  width: 100%;
+  margin-bottom: 1.5rem;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.trip-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.trip-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+}
+
+.hint {
+  margin: -0.25rem 0 0;
+  font-size: 0.85rem;
+  color: #9ca3af;
+}
+
+.trip-form fieldset {
+  display: flex;
+  gap: 1rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+
+.trip-form .checkbox {
+  flex-direction: row;
+  align-items: center;
+}
+
+.error {
+  color: #b91c1c;
+}
+
+.summary {
+  list-style: none;
+  padding: 0;
+}
+
+.timeline {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.timeline th,
+.timeline td {
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid #eee;
+}
+
+/* design.md §5.1 severity colors -- always paired with SeverityLabel's
+   text, never color alone (NFR-14) */
+.severity {
+  padding: 0.1rem 0.5rem;
+  border-radius: 4px;
+  font-weight: 600;
+}
+.severity-0 {
+  background: #dcfce7;
+  color: #166534;
+}
+.severity-1 {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.severity-2 {
+  background: #fef9c3;
+  color: #854d0e;
+}
+.severity-3 {
+  background: #fed7aa;
+  color: #9a3412;
+}
+.severity-4 {
+  background: #fecaca;
+  color: #991b1b;
+}
+.severity-unknown {
+  background: #e5e7eb;
+  color: #374151;
+}

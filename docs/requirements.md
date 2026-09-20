@@ -56,16 +56,16 @@ built-vs-specified components (see `AGENTS.md`). Everything below is still true 
 "cut" means not built yet, not abandoned.
 
 **Built:** FR-1, FR-2, FR-3, FR-4, FR-7, FR-8, FR-9, FR-10, FR-11, FR-12, FR-15 (out-and-back),
-FR-17, FR-18, FR-20, FR-21, FR-22, FR-23, FR-24, FR-25, FR-28, FR-29, FR-31, FR-32, FR-33, FR-53,
-FR-54, FR-56.
+FR-17, FR-18, FR-20, FR-21, FR-22, FR-23, FR-24, FR-25, FR-28, FR-29, FR-31, FR-32, FR-33, FR-38
+(register/login/logout — chunk 9a), FR-53, FR-54, FR-56.
 
 **Stretch — built only if the week allows, cut first if not:** FR-26 (NWS hourly fallback), FR-27
 (NWS alerts), FR-34 (elevation profile), FR-35 (refresh), FR-55 (quota-stop at 95%).
 
 **Cut, specified only for this build:** FR-5, FR-6 (full coverage validation — narrowed to graceful
 "no route found" handling instead, see ADR-014), FR-13–14, FR-16 (rest time, GPX, stop durations),
-FR-19, FR-30, FR-36, FR-37 (units toggle), FR-38–52 (accounts, notifications, admin, NWS sync
-worker), FR-57.
+FR-19, FR-30, FR-36, FR-37 (units toggle), FR-39–52 (saved trips, preferences, account deletion,
+notifications, admin, NWS sync worker), FR-57.
 
 Mode: both driving and hiking are built this week — see ADR-015 in `docs/decisions.md` (supersedes
 ADR-010's hiking-only call). Whether a drive and a hike combine into one chained trip or stay two

@@ -20,3 +20,9 @@ pydantic-settings==2.15.0
 # our own provider adapters from chunk 2 onward)
 pytest==9.1.1
 httpx==0.28.1
+
+# auth (chunk 9a) -- Argon2id password hashing + signed JWTs, per
+# design.md §10; email-validator backs Pydantic's EmailStr
+argon2-cffi==23.1.0
+pyjwt==2.10.1
+email-validator==2.3.0

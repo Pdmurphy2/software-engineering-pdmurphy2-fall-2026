@@ -25,6 +25,10 @@ services:
       # default, which is for running the app directly on the host
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-routeweather}:${POSTGRES_PASSWORD:-routeweather}@db:5432/${POSTGRES_DB:-routeweather}
       ORS_API_KEY: ${ORS_API_KEY}
+      # falls back to config.py's own placeholder if unset in the host's
+      # .env -- compose only forwards a var it can find, it can't read the
+      # container's (nonexistent) .env file
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me}
     ports:
       - "8000:8000"
     volumes:
