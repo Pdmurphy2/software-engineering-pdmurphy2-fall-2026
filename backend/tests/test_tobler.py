@@ -66,6 +66,34 @@ def test_cumulative_times_starts_at_zero_and_never_decreases():
     assert all(b >= a for a, b in zip(times, times[1:]))
 
 
+def _dense_climbing_geometry(
+    n_segments: int, total_distance_km: float, total_climb_m: float
+) -> list[tuple[float, float, float]]:
+    """n_segments evenly-spaced points climbing total_climb_m over
+    total_distance_km -- lets the same physical climb be sampled at
+    different point densities."""
+    geometry = []
+    for i in range(n_segments + 1):
+        fraction = i / n_segments
+        lat = 38.0 + _LAT_1KM * total_distance_km * fraction
+        elevation = 100.0 + total_climb_m * fraction
+        geometry.append((-107.0, lat, elevation))
+    return geometry
+
+
+def test_dense_short_segments_do_not_ignore_real_elevation_gain():
+    # found via external audit, then reproduced directly: a run of
+    # sub-5m segments used to inherit a stale/zero slope and silently
+    # ignore the real elevation change happening across them (e.g. dense
+    # OSM vertices on a switchback). The same physical climb, just sampled
+    # more finely, must not come out dramatically faster purely because of
+    # how densely the route happens to be sampled.
+    coarse = tobler.cumulative_times(_dense_climbing_geometry(50, 0.4, 80.0), pace="average")[-1]  # 8m segments
+    dense = tobler.cumulative_times(_dense_climbing_geometry(100, 0.4, 80.0), pace="average")[-1]  # 4m segments
+
+    assert dense == pytest.approx(coarse, rel=0.15)
+
+
 def test_real_montrose_route_takes_a_plausible_time():
     # sanity check against the actual recorded route from ADR-010 — the
     # real 3.05 km trail segment, not a synthetic example

@@ -67,18 +67,241 @@ a repeat request was confirmed served from the database cache (see NOTES.md for 
 - Chunk 9a: auth — `POST /api/v1/auth/register`, `/login`, `/logout` (`app/api/auth.py`), Argon2id
   password hashing + a signed JWT in an HttpOnly/Secure/SameSite=Lax cookie (`app/core/security.py`),
   `users` table (migration `0003`) — built to design.md §10 as already specified, not redesigned.
-  FR-38 moves from Cut to Built. CSRF token issuance/enforcement (design.md §10's second layer) is
-  deliberately deferred to the next chunk, alongside the first real protected mutating route — no
-  point enforcing it against nothing yet. No frontend UI for this yet (register/login forms, an
-  "as who" indicator) — backend-only so far. 71 backend tests (7 new), and independently verified
-  against the live server with curl + a direct `psql` check that a real Argon2id hash landed in the
-  db, not just pytest passing.
+  FR-38 moves from Cut to Built. 71 backend tests (7 new), and independently verified against the
+  live server with curl + a direct `psql` check that a real Argon2id hash landed in the db, not just
+  pytest passing. A second-opinion review before calling it done caught 3 real bugs (a vacuous
+  logout test, a cookie-attribute mismatch on logout, `JWT_SECRET` not actually reaching the
+  container) — all fixed and reverified; see NOTES.md for the full account.
+- Chunk 9b: finished design.md §10's auth model — `app/api/deps.py` (`get_current_user`,
+  `require_csrf`), `GET /api/v1/auth/me` (lets the frontend ask "is there already a session" on load,
+  since the JWT is HttpOnly), and `POST /auth/logout` now actually requires both a real session and a
+  matching `X-CSRF-Token` header (double-submit cookie pattern) — the first protected,
+  CSRF-checked mutating route. Also added a password minimum length (8 chars; there was none before,
+  so `""` would previously have hashed and stored successfully). 77 backend tests (6 new).
+  Real environment gotcha, not a product bug: `TestClient`'s default `http://testserver` host means
+  httpx's cookie jar never resends a `Secure` cookie on a later request in the same test — confirmed
+  this against the live server first (`curl` to real `http://localhost:8000` resends it fine, since
+  curl/real browsers special-case `localhost` as a trustworthy origin) before concluding it was a
+  test-harness artifact, not an app bug, and fixing it by giving the auth test client an
+  `https://testserver` base URL instead.
+- Chunk 9c: frontend auth UI — `src/components/AuthBar.tsx` (login/register form when signed out,
+  "Signed in as {email}" + logout when signed in), `src/api/auth.ts` (`register`/`login`/`logout`/`me`,
+  all with `credentials: "include"`), `src/lib/cookies.ts` (reads the non-HttpOnly `csrf_token` cookie
+  to echo back as `X-CSRF-Token` on logout). `App.tsx` calls `me()` once on mount to restore session
+  state after a page refresh (the JWT itself is invisible to JS). An account stays optional — the
+  trip form isn't gated behind login, matching design.md's `TRIPS.user_id` being nullable. Clean
+  TypeScript build, clean dev-server start. CORS preflight re-checked directly against the live
+  server for all four endpoints (including `x-csrf-token` on logout's preflight specifically) since
+  `allow_credentials=True` genuinely changes preflight handling — all correct.
+  **Confirmed working by Pat in the browser** (screenshot, 2026-09-21): registered, session survived
+  a page refresh, and logout returned `204` (visible in the Network tab) — meaning the CSRF cookie
+  was genuinely readable across the 5173→8000 port gap and the header matched, resolving the one
+  real unknown this chunk had left open. The CSRF-in-response-body fallback noted in NOTES.md is not
+  needed.
+
+- Chunk 10 (scoping only, nothing built): the trail catalog — search, 1–5 star ratings, favorites —
+  per the professor's "make it more IMDb-like" instruction. Fully specified now, not built yet:
+  `docs/requirements.md` §3.11 (FR-61–67), `docs/user-stories.md` E11 (US-55–61), `docs/design.md`
+  §6/§7.6 (new `trails`/`trail_ratings`/`trail_favorites` tables + endpoints), `docs/decisions.md`
+  ADR-021 (curated DB-seeded catalog, not live external search — reuses `get_current_user`/
+  `require_csrf` from chunks 9a–9c as-is). Next actual work: re-run the Overpass technique from
+  ADR-018 to get exact seed coordinates for the trails that don't have them saved yet (only Blue
+  Lakes does), then build the migration/model/endpoints/frontend.
+
+- Chunk 11: place/address search + click-the-map (FR-1, FR-2) — genuinely built this time. Real gap
+  found and fixed: `requirements.md` had marked both "Built" since early in the project, but neither
+  existed in the code (`ors.py` had no geocoding function; `MapView.tsx` had no click handler). Now
+  real: `GET /api/v1/geocode?q=` (`app/providers/ors.py::geocode()`, `app/api/geocode.py`) against
+  ORS's geocoding endpoint (data-sources.md already scoped this, just never built) — a different auth
+  style from routing (`api_key` query param, not the `Authorization` header) and a different "no
+  results" shape (200 + empty list, not 404), both confirmed against the real live API before writing
+  any code, with real recorded fixtures. Frontend: `PlaceSearch.tsx` (debounced search-as-you-type,
+  used for both origin and destination), and `MapView.tsx` now does double duty — before a plan
+  exists it's a location picker (origin/destination markers, click-to-set via a "Pick on map" button
+  per field), and after planning it shows the route/checkpoints exactly as before. The map is now
+  always visible, not just after submitting — a real restructuring, not just adding a click handler.
+  83 backend tests (6 new), CORS preflight re-checked for the new endpoint, clean frontend build.
+  Caught and fixed two real bugs before calling this done (advisor pass): `handleMapPick` and the
+  `origin`/`destination` points passed to `MapView` were new object/function identities on every
+  render, which tore down and rebuilt the whole Leaflet map (losing the user's zoom/pan) on any
+  unrelated keystroke, not just an actual pick — fixed with `useCallback`/`useMemo` in `App.tsx`.
+
+  **Confirmed working by Pat in the browser, across two real rounds of actual use** — not just one
+  happy-path click-through. Round 1 (zoom-preservation) passed. Round 2 surfaced a real second bug:
+  after planning a trip, picking a *new* origin/destination didn't move the map at all — `MapView`'s
+  drawing effect branches on whether a route exists, so once a plan was in hand it stayed locked
+  showing that stale route and ignored new picks entirely, even though the underlying lat/lon state
+  was updating correctly. Fixed by clearing the stale plan (`setResult(null)`) whenever a point is
+  deliberately picked or searched (`handleMapPick`/`handlePlaceSelect`), plus the same fix on losing
+  focus (`onBlur`, not `onChange` — a real "done editing" signal without nuking results mid-keystroke)
+  for manually-typed coordinates, which had the identical latent bug. Gave Pat a specific, falsifiable
+  prediction to retest against rather than declaring the fix correct on reasoning alone — it held.
+
+- Chunk 12: drive+hike combined summary (ADR-015's resolution) — a driving trip can now optionally
+  chain a hiking leg: check "Continue with a hike from the destination above," enter a hike
+  destination, and submit plans both legs as two separate `planTrip()` calls (no backend/schema
+  change, per ADR-015 — the drive's `arrival_at` becomes the hike's `departure_at`). `App.tsx` now
+  tracks `driveResult`/`hikeResult` instead of one `result`; a new `CombinedTripResult` shows total
+  distance/duration, departure, trailhead arrival, and hike finish, plus the worse of the two legs'
+  severities (`combineWorstSeverity` — a leg with no forecast data doesn't drag the other one's real
+  severity down), followed by each leg's own summary/timeline (reusing `TripResult` unchanged, with a
+  new optional `legLabel`).
+  Deliberately didn't touch `MapView`'s internals again after three rounds of fixing it this session —
+  the persistent top map still only shows the drive leg; the hike leg gets its own separate `MapView`
+  instance within its results section. **Two maps, not one combined view** — a real, visible
+  simplification, not a bug, but worth knowing going in.
+  Verified live before trusting the fix: confirmed `out_and_back` has zero effect on a driving-mode
+  plan (`trip_planner.py` only applies it `if mode == "hiking"`) by comparing real `curl` responses
+  with it true vs. false — identical `distance_m`/`duration_s`/`arrival_at`. Hardcoded the drive leg's
+  `out_and_back` to `false` explicitly anyway, since relying on that backend gate implicitly would
+  silently break if it ever changed. 83 backend tests (unchanged — no backend work this chunk), clean
+  frontend build.
+
+- Chunk 12b: map-pick for the hike destination, prompted by Pat hitting the real limitation directly —
+  tried searching "Blue Lakes" for a hike destination and got nothing in Colorado (confirmed live:
+  `/geocode?q=Blue Lakes` returns Boca Raton, FL — ADR-016/017's already-documented geocoder gap
+  showing up in a new place, and the concrete case for the still-unbuilt trail catalog). `pickMode`
+  widened to include `"hikeDestination"`; `MapView`'s click-listener effect needed zero changes (it
+  was already fully generic, not branching per pick target). Two real bugs caught by advisor before
+  this reached Pat: (1) picking a hike destination was clearing the *drive* result too, even though
+  the drive doesn't depend on it — fixed by moving the clear-logic into each pickMode branch instead
+  of running it unconditionally; (2) the hike-destination marker only drew in `MapView`'s "no route
+  yet" branch, so it would've stayed invisible forever once a drive was planned — pulled it out to
+  draw unconditionally, on top of the route when one exists. 83 backend tests (unaffected), clean
+  build.
+
+  **Confirmed by Pat in the browser, and it surfaced a real doc/code mismatch**: chunk 12's own notes
+  claimed the hike leg had its own `MapView` — it didn't; only one `<MapView>` existed in the whole
+  file, always tied to the drive leg, and Pat caught it from a screenshot (a lone checkpoint + the
+  hike-destination pin, no route line, no other checkpoints), not from anything checked here first.
+  Fixed for real: `TripResult` takes an optional `showMap` prop, passed only for the hike leg (the
+  drive leg stays covered by the persistent map above the form — a second copy there would be
+  redundant), rendering its own route+checkpoints map. The drive's map and the hike's map are in two
+  different places on the page (persistent map above the form vs. inside the Hike section far below)
+  — not one merged view, worth knowing when looking at it.
+
+- Chunk 13: the trail catalog, built for real (FR-61–67, requirements.md §3.11, design.md §6/§7.6,
+  ADR-021). Migration `0004` seeds 5 real trails (Blue Lakes #201, Montrose Riverway, Hanging Lake,
+  Maroon Lake→West Maroon, Royal Arch) — every trailhead/destination came from real OSM Overpass data
+  (named trail ways or named trailhead/landmark nodes, not guessed), every one confirmed routable
+  through this app's own `/trips/plan`, and turn-by-turn instructions spot-checked directly against
+  ORS to confirm each stays on the named trail (same method as ADR-018) — Montrose is the one
+  deliberately-imperfect case, kept for realism, genuinely spending real distance on named streets,
+  same already-documented limitation as ADR-017/018.
+  Backend: `app/api/trails.py` — `GET /trails?q=`, `GET /trails/{id}`, `POST`/`DELETE
+  /trails/{id}/rating`, `POST`/`DELETE /trails/{id}/favorite`, `GET /me/favorites`, all reusing
+  `get_current_user`/`require_csrf` from chunks 9a–9c as-is. Average rating computed on read, never
+  denormalized. 103 backend tests (19 new), verified live (curl + CORS preflight) the same as every
+  chunk. Advisor caught a real ambiguity before this shipped: `db.get()` with a dict for a composite
+  PK could have been silently doing nothing, making the "no duplicate favorite" test pass for the
+  wrong reason — perturbed the code (skip the existence check, rerun the test) and watched it go red
+  with a real `IntegrityError`, confirming the lookup is genuinely load-bearing.
+  Frontend: `TrailCatalog.tsx` (search, favorite, rate, "My Favorites" tab), `StarRating.tsx`
+  (reusable, read-only or interactive), `api/trails.ts`, wired into `App.tsx` with a `Plan this trail`
+  button that pre-fills the existing trip form (FR-63) — no new planning endpoint needed. Two real
+  bugs caught by advisor before Pat saw them: staying on the "My Favorites" tab through a logout would
+  have 401ed on every keystroke (fixed — the tab resets on sign-out); the "Your rating" widget would
+  have always shown empty stars even right after successfully rating, since the backend only returns
+  the *average*, not "what did I rate this" (fixed — tracked locally, a known, accepted gap that
+  resets on page reload). Clean build.
+
+  **Confirmed by Pat in the browser** — the full sequence (catalog loads with all 5 trails, search
+  narrows correctly, favorite/rate while signed in, My Favorites tab shows it, unfavorite removes it
+  immediately, logout doesn't error) all worked as described. Not polished, and Pat's fine with that
+  for now — but it demonstrates the "IMDb-like" ask the professor gave, which was the actual goal.
+
+- Chunk 14a: two bugs from an external read-only audit (Codex), fixed. (1) `tobler.py`'s handling of
+  route segments shorter than 5m used to silently ignore real elevation change across a whole run of
+  them (`previous_slope` never updated during the run) — a real risk for real trail geometry with
+  dense vertices (switchbacks). Reproduced directly (same 80m climb, 4m vs 8m point spacing gave
+  225s vs 532s) before fixing; fix extends the measurement window forward until it covers enough
+  horizontal distance to give a real slope, applied uniformly across every sub-segment in that run,
+  instead of borrowing a stale value. (2) A `departure_at` with no timezone offset silently made
+  every checkpoint come back Unknown — `datetime.__eq__` never raises for naive-vs-aware, it just
+  always returns `False`, so `forecast.times.index(target)` missed every slot. Fixed at the API
+  boundary (`PlanRequest` now assumes UTC for a naive input, doesn't reject it) and defensively
+  inside `window.evaluate` itself. Both watched failing red first. 106 backend tests (2 new),
+  verified live. **Deliberately not fixed in this pass**: FR-4's 7-day departure window itself is
+  still unenforced — adding a check against literal wall-clock `now()` would make `test_trips_api.py`
+  wall-clock-fragile (its fixtures use a fixed reference timestamp, the same no-wall-clock-dependence
+  principle the field guide requires, just cutting the other way here); doing this properly means
+  reworking `_plan_request`/`clear_forecast` to derive from the same now-relative base first. Real
+  Montrose regression figure checked directly post-fix (36.95 min vs ADR-010's cited 36.8 min —
+  effectively unchanged, that fixture doesn't have the dense-vertex problem); Hanging Lake and Royal
+  Arch shifted more (+1.9 min, +1.4 min) since their terrain is genuinely more switchback-heavy, but
+  neither duration was ever cited verbatim in the docs, only geometry-derived distance/elevation
+  (unaffected by this fix), so nothing needed correcting.
+
+- Chunk 14b: NFR-4 + FR-25 + FR-28 (Codex findings #5, #13) — the same underlying fix, since NFR-4's
+  "degrade results with clear labels" *is* FR-25's data quality field. `open_meteo.Forecast` gained a
+  required `fetched_at`; `forecast_service.get_forecasts` now catches a weather-provider `ProviderError`
+  and returns `None` for the affected cells instead of propagating (cells already cached are
+  unaffected); `window.evaluate` treats a `None` forecast exactly like FR-56's existing "no usable
+  slots" case, reusing that machinery rather than inventing a new one. `CheckpointWeatherOut` gained
+  `data_quality` (NATIVE_15/INTERPOLATED/UNAVAILABLE — HOURLY_FALLBACK skipped, needs the not-built
+  NWS fallback) and `forecast_fetched_at`. Frontend now actually shows `partial_data`/`data_quality`
+  in the timeline (Codex finding #1 — both fields existed in the response all along, silently unused).
+  Verified live on both sides of the NATIVE_15/INTERPOLATED boundary (a real departure 3 days out
+  genuinely comes back INTERPOLATED, near-term stays NATIVE_15) — not just the synthetic unit test.
+  113 backend tests (7 new), clean frontend build.
+
+- Chunk 14c: frontend batch (Codex findings #9, #11, #12, #14) — blank coordinates no longer submit
+  as `(0,0)` (`handleSubmit` now uses the already-validated `originPoint`/`destinationPoint`, plus a
+  matching `Point.lat`/`lon` range constraint on the backend); `myRatings` no longer leaks across a
+  same-session account switch; `PlaceSearch`/`TrailCatalog`'s debounced search can no longer show a
+  slower, stale response over a faster, newer one; `PlaceSearch` results and `StarRating`'s
+  interactive stars are real `<button>`s now (NFR-14). Caught and fixed a real bug in the keyboard
+  fix's own first attempt — `onMouseDown` doesn't fire on keyboard activation, so that version would
+  have been focusable but dead on Enter. 115 backend tests, clean build. **Honestly unverified in a
+  real browser** — no headless-browser tool available; flagged for Pat/Codex to check, not claimed done.
+
+- Chunk 14d: retry + FR-7's driving cap (Codex findings #6, #10). `retry.py` only caught
+  `httpx.TimeoutException`, not `httpx.ConnectError` — confirmed directly that they're siblings under
+  `httpx.RequestError`, not parent/child, so a real connection failure skipped retry entirely. Fixed
+  by broadening to `httpx.RequestError`; new `tests/test_retry.py` (retry.py never had direct tests
+  before, only indirect coverage via its two callers). FR-7's driving half (12-hour cap) was never
+  built — `trip_planner.py`'s own comment already admitted it. Added the check right after
+  `driving.cumulative_times` runs (duration isn't known any earlier). 120 backend tests (5 new).
+  **#7 (concurrent DB check-then-insert races) deliberately not fixed** — real, but touches 4 call
+  sites and the realistic trigger for a solo demo is a double-clicked button, not concurrent users;
+  brought back to Pat as a scope question rather than silently built.
+
+- Chunk 14e: closed out the rest of the Codex list per Pat's call. #7 recorded as **ADR-022**
+  ("leave it, but flag it" — Pat's own words) rather than silently built or silently dropped. #8
+  (stale plan response overwriting a newer selection) fixed with a request-generation counter in
+  `App.tsx`; advisor caught 3 of 7 invalidation call sites I'd missed on the first pass. #4 (Open-Meteo
+  `forecast_days=7` under-covers a full 7 days from *now* — it anchors to today's midnight, not the
+  request time) confirmed live before fixing, then changed to 8; live-reverified a 7-day-out request
+  that used to come back with an Unknown checkpoint now returns full coverage. A residual gap remains
+  and is now honestly sized, not hand-waved: a request served a still-within-TTL cached fetch from
+  late the prior day can fall short by up to about a day, not "a few minutes" as first written — NFR-4
+  covers it either way. Timezone column type mismatch in `models.py` — advisor's call, declined:
+  migrations are hand-written, autogenerate never runs, nothing observable to fix. Sub-2-minute-total-
+  trip checkpoint edge case (FR-17 vs the near-duplicate-merge rule) — documented as a spec ambiguity
+  in NOTES.md, not code-fixed. NFR-11 (rate limiting) marked explicitly Cut in requirements.md, and
+  **FR-4 corrected from fully Built to partially Built** (the range-enforcement half was never
+  implemented — a real doc/code mismatch this audit itself was about, caught by advisor re-checking my
+  own closing claim, not caught before writing it). `README.md`'s stale "code hasn't been written yet"
+  Getting Started section, stale Project status, and a doc map that still pointed to the frozen
+  `HANDOFF.md` as "start here" all corrected — `HANDOFF.md` gets a one-line superseded notice instead
+  of a rewrite. Finding #13's frontend half (FR-23: the timeline never rendered `weather_code`,
+  `precip_rate_mm_h`, or `worst_slot_at`, only severity/temp/wind) was still genuinely open after chunk
+  14b's response-model fix — fixed for real: `lib/severity.ts::weatherCodeLabel()`, `lib/units.ts::
+  formatPrecipRate()`, two new timeline columns, worst-slot time as a tooltip when it differs from ETA.
+  A second advisor pass on that fix specifically caught 3 more real things: a comment overclaiming
+  `weatherCodeLabel`'s table exactly mirrors `severity.py`'s (it doesn't — deliberately covers more,
+  reworded to say so), `formatPrecipRate`'s 2-decimal rounding collapsing a real light-drizzle rate to
+  "0.00 in/h" (bumped to 3 decimals), and the worst-slot tooltip comparing raw ISO strings instead of
+  parsed instants (switched to `Date.parse()`). 121 backend tests, clean frontend build. All 14
+  numbered Codex findings now individually accounted for (fixed / declined-with-reasoning / flagged via
+  ADR-022 — full per-number table in NOTES.md), not just recalled-from-memory as "handled" — next step
+  per Pat's plan is a final Codex re-audit.
 
 Not built: the stretch items (NWS alerts/fallback, elevation profile, refresh — cut first if the week
-runs short, requirements.md §1.4a) and the imperial-units display conversion (backlogged, see NOTES.md
-— genuinely small, deliberately deferred by Pat). Register/login/logout (FR-38) is now built (chunk
-9a); saved trips, preferences, account deletion, notifications, admin panel, and a worker process are
-still cut, see requirements.md §1.4a.
+runs short, requirements.md §1.4a). Register/login/logout (FR-38) is now built (chunk 9a); saved
+trips, preferences, account deletion, notifications, admin panel, rate limiting (NFR-11), and a worker
+process are still cut, see requirements.md §1.4a. Concurrent-request DB races (ADR-022) are a known,
+accepted gap, not a cut feature — see NOTES.md/decisions.md.
 
 This section gets rewritten as real pieces land; treat anything below as current only for
 what's actually landed. (2026-09-19: this section and the Stack note below had gone stale for two

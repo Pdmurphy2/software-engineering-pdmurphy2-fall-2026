@@ -35,6 +35,7 @@ def clear_forecast(lat: float, lon: float, weather_code: int = 0) -> Forecast:
             "wind_gusts_10m": [10.0] * n,
             "visibility": [20000.0] * n,
         },
+        fetched_at=datetime.now(UTC),
     )
 
 

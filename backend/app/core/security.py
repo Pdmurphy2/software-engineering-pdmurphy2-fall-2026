@@ -1,5 +1,6 @@
 """Password hashing and session tokens (design.md §10: Argon2id + JWT)."""
 
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -47,3 +48,11 @@ def decode_session_token(token: str) -> uuid.UUID | None:
         return uuid.UUID(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
+
+
+def create_csrf_token() -> str:
+    # double-submit cookie pattern (design.md §10): not tied to the session
+    # token at all, just a random value the frontend echoes back as a
+    # header -- a cross-site attacker can trigger a request that carries
+    # the cookie, but can't read it to also set a matching header
+    return secrets.token_urlsafe(32)

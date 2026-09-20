@@ -35,3 +35,15 @@ export function formatTemperature(celsius: number | null): string {
 export function formatWindGust(kmh: number | null): string {
   return kmh !== null ? `${kmhToMph(kmh).toFixed(0)} mph` : "—";
 }
+
+function mmToInches(mm: number): number {
+  return mm / 25.4;
+}
+
+export function formatPrecipRate(mmPerHour: number | null): string {
+  if (mmPerHour === null) return "—";
+  if (mmPerHour === 0) return "None";
+  // 2 decimals of in/h rounds a real light-drizzle rate (~0.04 mm/h) to
+  // "0.00", reading as "none" when it isn't -- 3 decimals keeps it visible.
+  return `${mmToInches(mmPerHour).toFixed(3)} in/h`;
+}

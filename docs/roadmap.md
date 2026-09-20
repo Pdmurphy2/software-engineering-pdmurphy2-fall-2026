@@ -4,6 +4,15 @@
 
 Driving is delivered end to end first. Hiking is layered on once the shared pipeline is proven.
 
+**This is the original 15-week full-semester plan**, written before the actual build pivoted to a
+one-week solo slice (`AGENTS.md`'s Scope discipline) plus later same-semester next-phase work (auth,
+trail catalog — see `docs/decisions.md` ADR-021 and on). It's kept here as planning context, the same
+way `docs/design.md` keeps the full-scope architecture even though only part of it is built — not
+because it's still an accurate week-by-week schedule. **For what's actually built right now, see
+`CLAUDE.md`'s Status section** — that's this project's live, chunk-by-chunk tracker, updated in the
+same pass as each piece of real work; the Status Log below is a planning-time artifact and isn't kept
+current against it.
+
 ---
 
 ## Milestones (15-week semester)
@@ -58,7 +67,9 @@ If the schedule slips, cut in this order:
 
 ## Status Log
 
-Update at the end of each milestone.
+Log from the original planning-time milestone schedule above — **not maintained after the pivot to a
+one-week slice**; see `CLAUDE.md`'s Status section for real, current progress instead of adding
+entries here.
 
 | Date | Milestone | Status | Notes |
 |---|---|---|---|

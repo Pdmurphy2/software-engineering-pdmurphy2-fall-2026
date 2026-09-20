@@ -47,6 +47,32 @@ class Route:
     steps: list[Step]
 
 
+@dataclass
+class Place:
+    label: str  # human-readable, e.g. "Ouray, CO, USA" -- shown directly in the search dropdown
+    lat: float
+    lon: float
+
+
+def geocode(query: str) -> list[Place]:
+    """Place/address search (FR-1) -- a different ORS endpoint from routing,
+    with its own auth style (api_key as a query param, not the Authorization
+    header) and its own response shape (GeoJSON FeatureCollection, features
+    possibly empty -- ORS returns 200 with no results, not a 404)."""
+    data = _get_with_retry(
+        f"{ORS_BASE_URL}/geocode/search",
+        params={"api_key": settings.ors_api_key, "text": query, "boundary.country": "US", "size": 5},
+    )
+    return [
+        Place(
+            label=feature["properties"]["label"],
+            lon=feature["geometry"]["coordinates"][0],
+            lat=feature["geometry"]["coordinates"][1],
+        )
+        for feature in data["features"]
+    ]
+
+
 def get_route(origin: tuple[float, float], destination: tuple[float, float], mode: str) -> Route:
     """origin/destination are (lon, lat). mode is "driving" or "hiking"."""
     profile = _PROFILE_BY_MODE[mode]
@@ -71,6 +97,15 @@ def _post_with_retry(url: str, body: dict) -> dict:
     if response.status_code >= 400:
         # unexpected, non-retryable error (bad request, auth, ...) —
         # not something to retry past
+        raise ProviderError(f"ORS returned {response.status_code}")
+
+    return response.json()
+
+
+def _get_with_retry(url: str, params: dict) -> dict:
+    response = request_with_retry(lambda: httpx.get(url, params=params, timeout=10.0))
+
+    if response.status_code >= 400:
         raise ProviderError(f"ORS returned {response.status_code}")
 
     return response.json()

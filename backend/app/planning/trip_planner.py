@@ -18,10 +18,11 @@ from app.providers import ors
 from app.weather import forecast_service, window
 
 _MAX_HIKING_DISTANCE_M = 50_000  # FR-7: hiking routes longer than 50km are rejected
+_MAX_DRIVING_DURATION_S = 12 * 60 * 60  # FR-7: driving routes longer than 12 hours are rejected
 
 
 class RouteTooLongError(Exception):
-    """The route exceeds this mode's distance limit (FR-7)."""
+    """The route exceeds this mode's distance/duration limit (FR-7)."""
 
 
 @dataclass
@@ -82,8 +83,7 @@ def plan(
     total_distance_m = cumulative_distances_m(geometry)[-1]
     if mode == "hiking" and total_distance_m > _MAX_HIKING_DISTANCE_M:
         # bail before spending any travel-time/checkpoint/forecast work on
-        # a trip we're going to reject anyway (driving's 12-hour cap from
-        # the same FR isn't built yet — see requirements.md §1.4a)
+        # a trip we're going to reject anyway
         raise RouteTooLongError(f"hiking route is {total_distance_m / 1000:.1f} km, over the 50 km limit")
 
     # the two travel-time models take genuinely different inputs (driving
@@ -92,6 +92,13 @@ def plan(
     # interface, just a plain dispatch
     if mode == "driving":
         cumulative_times = driving.cumulative_times(route.geometry, route.steps)
+        if cumulative_times[-1] > _MAX_DRIVING_DURATION_S:
+            # driving's limit is on duration, not distance (FR-7), so
+            # unlike hiking's check above it can't happen until the
+            # travel-time model has actually run -- still bails before
+            # checkpoint generation/forecast fetching, the expensive part
+            hours = cumulative_times[-1] / 3600
+            raise RouteTooLongError(f"driving route is {hours:.1f} hours, over the 12-hour limit")
     else:
         cumulative_times = tobler.cumulative_times(geometry, pace=pace)
 

@@ -55,9 +55,10 @@ the one-week solo build is a slice of it — same relationship as the `parking/`
 built-vs-specified components (see `AGENTS.md`). Everything below is still true as a requirement;
 "cut" means not built yet, not abandoned.
 
-**Built:** FR-1, FR-2, FR-3, FR-4, FR-7, FR-8, FR-9, FR-10, FR-11, FR-12, FR-15 (out-and-back),
+**Built:** FR-1, FR-2, FR-3, FR-7, FR-8, FR-9, FR-10, FR-11, FR-12, FR-15 (out-and-back),
 FR-17, FR-18, FR-20, FR-21, FR-22, FR-23, FR-24, FR-25, FR-28, FR-29, FR-31, FR-32, FR-33, FR-38
-(register/login/logout — chunk 9a), FR-53, FR-54, FR-56.
+(register/login/logout — chunk 9a), FR-53, FR-54, FR-56, FR-61, FR-62, FR-63, FR-64, FR-65, FR-66,
+FR-67 (trail catalog — chunk 13).
 
 **Stretch — built only if the week allows, cut first if not:** FR-26 (NWS hourly fallback), FR-27
 (NWS alerts), FR-34 (elevation profile), FR-35 (refresh), FR-55 (quota-stop at 95%).
@@ -66,6 +67,20 @@ FR-17, FR-18, FR-20, FR-21, FR-22, FR-23, FR-24, FR-25, FR-28, FR-29, FR-31, FR-
 "no route found" handling instead, see ADR-014), FR-13–14, FR-16 (rest time, GPX, stop durations),
 FR-19, FR-30, FR-36, FR-37 (units toggle), FR-39–52 (saved trips, preferences, account deletion,
 notifications, admin, NWS sync worker), FR-57.
+
+**Built, partially — FR-4**: the user can pick any departure date/time and the system accepts and
+plans against it (a naive value is assumed UTC, per chunk 14a). The "between now and 7 days ahead"
+range itself is not enforced — no rejection of a departure in the past or too far out. Deliberately
+not bolted on alongside the chunk 14a datetime fix: a literal wall-clock `now()` check would make
+`test_trips_api.py`'s fixed-timestamp fixtures wall-clock-fragile, which needs `_plan_request`'s test
+fixtures reworked to derive from a shared now-relative base first — a real fix, not a "smaller" one.
+Flagged here explicitly (found via an external audit) rather than left silently inaccurate in the
+Built list above.
+
+Also cut, on the NFR side: **NFR-11** (rate limiting) — no anonymous/registered request throttling is
+implemented; the plan endpoint accepts requests at whatever rate they arrive. Acceptable for a
+single-user course-project demo with no public deployment; would need to be built before any real
+deployment. Flagged here instead of left silently unmet, per an external audit's review of this file.
 
 Mode: both driving and hiking are built this week — see ADR-015 in `docs/decisions.md` (supersedes
 ADR-010's hiking-only call). Whether a drive and a hike combine into one chained trip or stay two
@@ -216,6 +231,22 @@ Priority uses MoSCoW: **M** Must, **S** Should, **C** Could, **W** Won't (this r
 | FR-59 | Multi-day hiking itineraries with camps. | W |
 | FR-60 | User-submitted trip reports. | W |
 
+### 3.11 Trail Catalog (Next Phase)
+Not part of the original Version 1 problem statement — added per the professor's "make it more
+IMDb-like" instruction, scoped 2026-09-21 (see ADR-021). Builds on accounts (§3.6) rather than
+replacing free-form trip planning (§3.1), which stays fully supported for any point, catalog or not.
+Built 2026-09-21, chunk 13 — 5 real, ORS-verified trails seeded via migration `0004`.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-61 | The system shall provide a catalog of named, real trails, searchable by name. | M |
+| FR-62 | The system shall show each catalog trail's one-way distance and elevation gain. | M |
+| FR-63 | The system shall let a user plan a trip using a catalog trail's trailhead and destination as the origin and destination. | M |
+| FR-64 | The system shall allow a registered user to rate a trail 1–5 stars, replacing their own prior rating rather than adding a second one. | M |
+| FR-65 | The system shall show each catalog trail's average rating and number of ratings. | M |
+| FR-66 | The system shall allow a registered user to favorite and unfavorite a trail. | M |
+| FR-67 | The system shall allow a registered user to view their list of favorited trails. | S |
+
 ---
 
 ## 4. Non-Functional Requirements
@@ -260,3 +291,4 @@ Detailed story mappings are in [user-stories.md](user-stories.md). Design compon
 | FR-47 – FR-51 | E8 Administration |
 | FR-52 – FR-57 | E9 Data Integration |
 | FR-58 – FR-60 | E10 Future |
+| FR-61 – FR-67 | E11 Trail Catalog |

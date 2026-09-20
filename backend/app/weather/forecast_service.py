@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import ForecastCache
 from app.providers import open_meteo
+from app.providers.retry import ProviderError
 
 _CELL_SIZE = 0.02  # ~2km (design.md §4.4) — nearby checkpoints share one cached forecast
 _CACHE_TTL = timedelta(minutes=60)  # HRRR updates hourly
@@ -25,9 +26,16 @@ _SOURCE = "open-meteo"
 
 def get_forecasts(
     checkpoint_coords: list[tuple[float, float]], db: Session
-) -> dict[tuple[float, float], open_meteo.Forecast]:
+) -> dict[tuple[float, float], open_meteo.Forecast | None]:
     """checkpoint_coords are (lat, lon). Returns every INPUT coordinate
     mapped to its forecast, even when several coordinates share one cell.
+
+    A coordinate maps to None if no forecast could be obtained for it --
+    NFR-4: a weather-provider outage degrades the affected checkpoints to
+    Unknown (FR-56 already treats missing data that way) rather than
+    failing the whole trip; routing is the only provider allowed to do
+    that. Cells already served from cache are unaffected by an outage on
+    the cells that still needed a live fetch.
     """
     cell_by_coord = {coord: _snap_to_cell(*coord) for coord in checkpoint_coords}
     unique_cells = sorted(set(cell_by_coord.values()))
@@ -38,12 +46,20 @@ def get_forecasts(
     if missing_cells:
         # one batched call for every cell this trip actually needs, not
         # one call per checkpoint (NFR-3)
-        fetched = open_meteo.get_forecasts(missing_cells)
-        _store_in_cache(fetched, db)
-        for cell, forecast in zip(missing_cells, fetched):
-            forecast_by_cell[cell] = forecast
+        try:
+            fetched = open_meteo.get_forecasts(missing_cells)
+        except ProviderError:
+            fetched = None
 
-    return {coord: forecast_by_cell[cell] for coord, cell in cell_by_coord.items()}
+        if fetched is not None:
+            _store_in_cache(fetched, db)
+            for cell, forecast in zip(missing_cells, fetched):
+                forecast_by_cell[cell] = forecast
+        # if fetched is None, missing_cells simply stay absent from
+        # forecast_by_cell -- the .get(cell) below turns that into None
+        # for every coordinate that needed one of those cells
+
+    return {coord: forecast_by_cell.get(cell) for coord, cell in cell_by_coord.items()}
 
 
 def _snap_to_cell(lat: float, lon: float) -> tuple[float, float]:
@@ -110,4 +126,13 @@ def _deserialize(row: ForecastCache) -> open_meteo.Forecast:
     lat, lon = (float(x) for x in row.cell_key.split(","))
     times = [datetime.fromisoformat(t) for t in data["time"]]
     series = {k: v for k, v in data.items() if k not in ("time", "elevation_m")}
-    return open_meteo.Forecast(lat=lat, lon=lon, elevation_m=data["elevation_m"], times=times, series=series)
+    return open_meteo.Forecast(
+        lat=lat,
+        lon=lon,
+        elevation_m=data["elevation_m"],
+        times=times,
+        series=series,
+        # the row's own original fetch time, not "now" -- a cache hit
+        # wasn't just retrieved, and FR-28 means the real retrieval time
+        fetched_at=row.fetched_at,
+    )

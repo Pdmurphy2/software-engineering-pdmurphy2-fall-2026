@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -121,6 +121,34 @@ def test_fr7_hiking_route_over_50km_is_rejected(monkeypatch, db_session):
         )
 
 
+def test_fr7_driving_route_over_12_hours_is_rejected(monkeypatch, db_session):
+    # found via external audit: only hiking's 50km cap was actually
+    # enforced -- driving's 12-hour cap was marked "Built" in
+    # requirements.md but never implemented (trip_planner.py's own
+    # comment already admitted this). A single step covering the whole
+    # (short) geometry, given a 13-hour duration directly, is the
+    # cheapest way to construct "a driving route over 12 hours" without
+    # needing a genuinely huge geometry.
+    long_route = ors.Route(
+        geometry=[(-107.0, 38.0, None), (-107.0, 38.01, None)],
+        distance_m=1000.0,
+        duration_s=13 * 3600,
+        steps=[ors.Step(distance_m=1000.0, duration_s=13 * 3600, way_points=(0, 1))],
+    )
+    monkeypatch.setattr(trip_planner.ors, "get_route", lambda **kwargs: long_route)
+
+    with pytest.raises(trip_planner.RouteTooLongError):
+        trip_planner.plan(
+            origin=(-107.0, 38.0),
+            destination=(-107.0, 38.01),
+            mode="driving",
+            departure_at=DEPARTURE,
+            pace="average",
+            out_and_back=False,
+            db=db_session,
+        )
+
+
 def test_fr15_out_and_back_roughly_doubles_hiking_distance(monkeypatch, db_session):
     monkeypatch.setattr(trip_planner.ors, "get_route", lambda **kwargs: long_hiking_route())
     _mock_clear_forecasts(monkeypatch)
@@ -169,6 +197,7 @@ def test_unknown_checkpoints_are_counted_when_forecast_lacks_coverage(monkeypatc
                     "wind_gusts_10m": [10.0] * n,
                     "visibility": [20000.0] * n,
                 },
+                fetched_at=datetime.now(UTC),
             )
             for lat, lon in cells
         ]

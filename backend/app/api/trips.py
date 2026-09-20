@@ -83,6 +83,8 @@ def _to_response(trip: TripPlan) -> PlanResponse:
                     precip_rate_mm_h=cp.weather.precip_rate_mm_h,
                     wind_gust_kmh=cp.weather.wind_gust_kmh,
                     partial_data=cp.weather.partial_data,
+                    data_quality=cp.weather.data_quality,
+                    forecast_fetched_at=cp.weather.forecast_fetched_at,
                 ),
             )
             for cp in trip.checkpoints

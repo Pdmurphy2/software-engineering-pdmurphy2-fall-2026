@@ -566,6 +566,99 @@ close as the real trail gets, not literally standing at the water's edge.
 
 ---
 
+## ADR-021: Trail catalog is a small curated, DB-seeded set of real trails — not live search
+- **Status:** Accepted
+- **Date:** 2026-09-21
+
+### Context
+Per the professor's "make it more IMDb-like" instruction (loose, not a literal spec — see NOTES.md's
+2026-09-20/21 entries), Pat scoped this down to trail search + a simple rating + favorites, with auth
+(chunks 9a–9c, the immediately preceding work) providing the `user_id` needed to attach
+ratings/favorites to a real account.
+
+The open architectural question: does "search for trails" mean live discovery against an external
+source (query OSM's Overpass API at request time, the same technique already proven and reused
+repeatedly this project for ADR-018/019/020's trail validation), or a small, pre-populated catalog the
+app itself owns?
+
+Arguments for live search: matches "any trail, anywhere" more completely; no seeding work.
+Arguments for a curated catalog: this app already fully supports planning a trip to *any* arbitrary
+point via free-form lat/lon entry or a map click (FR-2) — that already covers "an arbitrary trail the
+professor assigns live," which was the whole reason driving+hiking both got built (ADR-015). The new
+ask here is specifically the browse/rate/favorite *experience*, not trail discovery — those only make
+sense against a stable, identified set of trails a rating or favorite can attach to. Live search would
+also add a new runtime provider dependency (quota, retry, failure handling — the same ceremony every
+other provider in this app already carries) for a feature that doesn't need to be exhaustive.
+
+### Decision
+Seed a small `trails` table with real, already-validated trails from this project's own history —
+Blue Lakes Trail #201 (exact coordinates known, ADR-018/019/020), plus Montrose Riverway, Hanging
+Lake, Maroon Lake→West Maroon, and Chautauqua→Royal Arch (named and distance/ascent-confirmed via
+Overpass in ADR-018, but exact seed coordinates need re-querying — not saved anywhere durable from
+that session's spike). No live external search at request time. Arbitrary trail entry via lat/lon or
+map click remains fully supported and unaffected — this catalog is additive, not a replacement.
+
+Two related choices Pat made the same session, while scoping this:
+- **Ratings are 1–5 stars**, not thumbs up/down — closer to the actual IMDb reference, gives a real
+  average to show per trail. Enforced as one rating per `(trail_id, user_id)`, upsert on re-rating —
+  average computed on read, not denormalized (the dataset is tiny; nothing here needs a cached
+  column and the sync-bug risk that comes with one).
+- **No difficulty field for now** — wasn't part of the original ask, and a defensible difficulty
+  rating per trail would need real research, not a guess. `elevation_gain_m` (already in the schema)
+  is a reasonable rough proxy without inventing a new subjective field.
+
+New schema (not yet built — this ADR records the scoping decision, see requirements.md §3.11,
+design.md §6/§7.6 for the full spec): `trails` (id, name, region, trailhead/destination lat-lon,
+distance_m, elevation_gain_m), `trail_ratings` (trail_id, user_id, stars, unique per pair),
+`trail_favorites` (user_id, trail_id).
+
+### Consequences
+- No new provider adapter, no new quota/retry/failure-handling surface — the catalog endpoints are
+  plain reads/writes against our own DB, reusing `get_current_user`/`require_csrf` from chunks 9a–9c
+  as-is.
+- Seeding is a one-time, human-supervised step (re-run the same Overpass technique from ADR-018 for
+  the four trails whose exact coordinates weren't saved), not application code — if the catalog needs
+  to grow later, that's more seeding, not a new feature.
+- The catalog is deliberately not exhaustive. If asked in an interview why search doesn't find an
+  arbitrary trail, the honest answer is: the free-form planner already handles any point on Earth: the
+  catalog is specifically for the browse/rate/favorite experience layered on top, not trail discovery.
+
+---
+
+## ADR-022: Concurrent-request database races are a known, accepted gap — not fixed
+- **Status:** Accepted
+- **Date:** 2026-09-21
+
+### Context
+A read-only external audit (Codex) found that four write paths — `forecast_service`'s cache store,
+trail rating, trail favoriting, and account registration — all do check-then-insert without any
+protection against two overlapping requests both observing "doesn't exist yet" and both trying to
+insert, one of them failing with an uncaught `IntegrityError` instead of the intended graceful
+behavior (an upsert, or "already exists" as a normal outcome).
+
+This is real, not a false positive — the pattern is present at all four sites, and a genuinely
+concurrent pair of requests for the same key would trigger it. The fix is real too: either Postgres
+`ON CONFLICT` handling or catching `IntegrityError` explicitly, at four separate call sites.
+
+### Decision
+Not fixed, for now. This is a solo course project with one real user at a time; the realistic way to
+actually trigger this is a fast double-click on a button (a UI-level problem, arguably better solved
+by disabling the button while a request is in flight, which several of these call sites already do —
+`trails.py`'s favorite/rating buttons set `busyTrailId` during a request) rather than genuine
+concurrent traffic from multiple users. Pat's call, made explicitly rather than left to silently
+happen: "leave it for now... flag it so we come to it eventually."
+
+### Consequences
+- If this ever becomes a real problem (e.g. the app gets a second real concurrent user, or automated
+  load testing), the fix is well-understood and scoped: `ON CONFLICT DO NOTHING`/`DO UPDATE` at the
+  SQL level is the more robust fix (works regardless of what triggered the race), catching
+  `IntegrityError` per call site is the more surgical one.
+- This is a K4 in the field guide's sense — a chosen, named falsehood ("requests to the same key don't
+  overlap"), not an unexamined one. Worth naming plainly if asked in an interview: real gap, real fix
+  understood, deliberately not spent on for a project with one user at a time.
+
+---
+
 ## Pending decisions (to resolve during the feasibility spike)
 - Open-Meteo batch size per request.
 - ~~Whether HRRR-specific requests reveal the native horizon via null values.~~ Resolved: ADR-009 —

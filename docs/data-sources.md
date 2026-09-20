@@ -66,12 +66,16 @@ Securing reliable, queryable data is this project's central challenge. This docu
 latitude=<lat1>,<lat2>,...&longitude=<lon1>,<lon2>,...
 &minutely_15=weather_code,temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,visibility,lightning_potential
 &timezone=GMT
-&forecast_days=7
+&forecast_days=8
 ```
+`forecast_days` is 8, not 7: Open-Meteo anchors this window to today's
+midnight, not to the request's timestamp, so 7 falls short of a real 7 days
+from *now* for any request made after midnight (confirmed against a live
+response — see NOTES.md).
 
 **Limits and terms**
 - Free use requires fewer than 10,000 calls per day, 5,000 per hour, and 600 per minute, for non-commercial purposes only, under CC BY 4.0.
-- Requests with more than 10 variables or more than 2 weeks of data for one location count as multiple calls. We request 7 variables and 7 days.
+- Requests with more than 10 variables or more than 2 weeks of data for one location count as multiple calls. We request 7 variables and 8 days.
 - The free API has no uptime guarantee, which is why we keep an NWS fallback.
 
 **Attribution:** "Weather data by Open-Meteo.com" with a link, under CC BY 4.0.

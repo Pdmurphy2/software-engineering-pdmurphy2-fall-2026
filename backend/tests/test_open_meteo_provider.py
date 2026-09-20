@@ -85,3 +85,23 @@ def test_fr54_gives_up_after_max_retries(monkeypatch):
 
     with pytest.raises(open_meteo.ProviderError):
         open_meteo.get_forecasts([(38.48, -107.88)])
+
+
+def test_forecast_days_requests_8_not_7(monkeypatch):
+    # Open-Meteo anchors forecast_days to today's midnight, not to the
+    # request's timestamp (confirmed live against the real API -- see
+    # NOTES.md), so 7 falls short of a genuine 7 days from "now" for any
+    # request made after midnight. Pin the requested value so this doesn't
+    # silently regress back to 7.
+    fixture = _load_fixture("open_meteo_single.json")
+    captured = {}
+
+    def _fake_get(*args, **kwargs):
+        captured.update(kwargs.get("params", {}))
+        return httpx.Response(200, json=fixture)
+
+    monkeypatch.setattr(open_meteo.httpx, "get", _fake_get)
+
+    open_meteo.get_forecasts([(38.48, -107.88)])
+
+    assert captured["forecast_days"] == 8

@@ -404,6 +404,10 @@ erDiagram
     TRIPS ||--o{ NOTIFICATIONS : "subject of"
     PROVIDERS ||--o{ PROVIDER_USAGE : tracks
     PROVIDERS ||--o{ PROVIDER_CALL_LOG : logs
+    USERS ||--o{ TRAIL_RATINGS : rates
+    USERS ||--o{ TRAIL_FAVORITES : favorites
+    TRAILS ||--o{ TRAIL_RATINGS : "rated by"
+    TRAILS ||--o{ TRAIL_FAVORITES : "favorited by"
 
     USERS {
         uuid id PK
@@ -554,6 +558,29 @@ erDiagram
         int items_processed
         text error
     }
+    TRAILS {
+        uuid id PK
+        text name
+        text region
+        float trailhead_lat
+        float trailhead_lon
+        float destination_lat
+        float destination_lon
+        float distance_m
+        float elevation_gain_m
+        timestamptz created_at
+    }
+    TRAIL_RATINGS {
+        uuid trail_id PK,FK
+        uuid user_id PK,FK
+        int stars "1-5"
+        timestamptz created_at
+    }
+    TRAIL_FAVORITES {
+        uuid user_id PK,FK
+        uuid trail_id PK,FK
+        timestamptz created_at
+    }
 ```
 
 **Notes**
@@ -562,6 +589,13 @@ erDiagram
 - B-tree indexes on `checkpoints(trip_id, seq)`, `trips(user_id, departure_at)`, `forecast_cache(expires_at)`, `trips(expires_at)`.
 - `provider_call_log` rows older than 14 days are purged nightly.
 - Migrations are managed with Alembic.
+- `TRAILS`/`TRAIL_RATINGS`/`TRAIL_FAVORITES` are next-phase (§3.11, ADR-021), not part of the original
+  Version 1 design — a small, curated, DB-seeded catalog, not a live external search. `distance_m`/
+  `elevation_gain_m` are static physical properties of the trail; estimated hiking *time* stays
+  dynamic (depends on pace/date) and is computed by the existing planner from `trailhead`/
+  `destination`, not stored here. Average rating is computed on read (`AVG(stars)` grouped by
+  `trail_id`), not denormalized onto `TRAILS` — the dataset is small enough that a cached column
+  would only add a sync-bug risk for no real benefit.
 
 ---
 
@@ -690,6 +724,26 @@ All errors use:
 | 429 | `RATE_LIMITED` |
 | 502 | `PROVIDER_ERROR` |
 | 503 | `QUOTA_PROTECTED`, `PROVIDER_UNAVAILABLE` |
+
+### 7.6 Trails (Next Phase — not Version 1)
+
+Not part of the original design; added per §3.11/ADR-021. `POST`/`DELETE` routes require both a
+session (`get_current_user`) and a matching CSRF header (`require_csrf`), reused as-is from chunks
+9a–9c — no new auth mechanism for this.
+
+| Method | Path | Purpose | Stories |
+|---|---|---|---|
+| GET | `/trails?q=` | List/search the catalog by name | US-55, US-56 |
+| GET | `/trails/{id}` | Trail detail: distance, elevation gain, average rating, rating count | US-56, US-58 |
+| POST | `/trails/{id}/rating` | Rate (or re-rate) the trail 1–5 stars | US-58 |
+| DELETE | `/trails/{id}/rating` | Remove the caller's own rating | US-58 |
+| POST | `/trails/{id}/favorite` | Favorite the trail | US-59 |
+| DELETE | `/trails/{id}/favorite` | Unfavorite the trail | US-60 |
+| GET | `/me/favorites` | List the caller's favorited trails | US-61 |
+
+Planning a trip from a catalog trail doesn't need a new endpoint (US-57) — the frontend just pre-fills
+the existing trip form with the trail's `trailhead`/`destination` and submits to `POST /trips/plan`
+exactly as if they'd been typed or clicked in directly.
 
 ---
 

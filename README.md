@@ -7,7 +7,7 @@ Route Weather Planner is a full stack web application that forecasts weather alo
 - **Primary mode:** Driving (road trips)
 - **Secondary mode:** Hiking (trail routes, with travel times calculated by our own slope-based pace model)
 
-This is a software engineering course project. The repository currently contains the planning documents; implementation follows the roadmap below.
+This is a software engineering course project. The full specification below is the target for the course's larger arc; see [`CLAUDE.md`](CLAUDE.md) for what's actually built in the current one-week solo slice.
 
 ---
 
@@ -45,14 +45,16 @@ Details, limits, and fallbacks are in [`docs/data-sources.md`](docs/data-sources
 
 | Document | What's in it |
 |---|---|
-| [`HANDOFF.md`](HANDOFF.md) | **Start here if you're new.** Current status, how the pieces fit, next steps, open questions |
+| [`CLAUDE.md`](CLAUDE.md) | **Start here.** What's actually built, current status, how to run it — kept current chunk to chunk |
 | [`docs/requirements.md`](docs/requirements.md) | Scope, actors, functional and non-functional requirements |
 | [`docs/user-stories.md`](docs/user-stories.md) | Epics, user stories, acceptance criteria |
 | [`docs/design.md`](docs/design.md) | Architecture, algorithms, data model, API, UI, security, testing |
 | [`docs/data-sources.md`](docs/data-sources.md) | Every external API, its limits, and how we use it |
 | [`docs/decisions.md`](docs/decisions.md) | Architecture Decision Records (why we chose what we chose) |
-| [`docs/roadmap.md`](docs/roadmap.md) | Milestones, cut line, risks |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branching, commits, pull requests, definition of done |
+| [`docs/roadmap.md`](docs/roadmap.md) | Milestones, cut line, risks (planning-time; `CLAUDE.md` is authoritative for actual status) |
+| [`AGENTS.md`](AGENTS.md) | How this project's solo Pat+Claude workflow works |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Definition of done, toolchain |
+| [`HANDOFF.md`](HANDOFF.md) | Original project pitch/background — status sections superseded, see the note at its top |
 
 ## Tech stack
 
@@ -70,35 +72,43 @@ Details, limits, and fallbacks are in [`docs/data-sources.md`](docs/data-sources
 ```
 route-weather-planner/
 ├── README.md               ← you are here
-├── HANDOFF.md              ← onboarding and project status
-├── CONTRIBUTING.md         ← team workflow
+├── CLAUDE.md               ← start here: current status, kept accurate chunk to chunk
+├── AGENTS.md               ← how the solo Pat+Claude workflow works
+├── CONTRIBUTING.md         ← definition of done, toolchain
+├── NOTES.md                ← running log of discoveries and gotchas
+├── HANDOFF.md              ← original project pitch/background (status sections superseded)
 ├── .env.example            ← required environment variables
 ├── docs/                   ← all planning and design documents
-├── backend/                ← FastAPI app, planning engine, provider adapters, jobs
-├── frontend/               ← React app
-├── spikes/                 ← throwaway API exploration scripts
-└── .github/workflows/      ← CI pipeline
+├── backend/                ← FastAPI app, planning engine, provider adapters, tests
+└── frontend/                ← React app
 ```
 
 Each of `backend/` and `frontend/` has its own README describing its internal structure.
 
 ## Getting started
 
-> The application code hasn't been written yet. These are the intended steps once the skeleton exists.
-
 ```bash
 git clone <repo-url>
 cd route-weather-planner
-cp .env.example .env          # then add your openrouteservice key
-docker compose up --build     # starts db, api, worker, frontend
+cp .env.example .env                                          # then add your openrouteservice key
+docker compose up -d db                                       # database only
+docker compose run --rm api python -m alembic upgrade head    # apply migrations
+docker compose up -d --build                                  # postgres + api
+
+cd frontend && npm run dev                                     # separate terminal, not Dockerized
 ```
 
 - Frontend: http://localhost:5173
 - API docs (auto-generated): http://localhost:8000/docs
 
+See [`CLAUDE.md`](CLAUDE.md) for the full current status and the exact commands to run tests.
+
 ## Project status
 
-**Phase:** Planning complete → Feasibility spike next. See [`docs/roadmap.md`](docs/roadmap.md).
+**Backend V1 slice is functionally complete** — real routing, travel time, checkpoints, cached
+forecasts, severity scoring, all reachable through the running server, plus a React frontend (form,
+timeline, and map) talking to it live. See [`CLAUDE.md`](CLAUDE.md) for what's actually built and
+[`docs/roadmap.md`](docs/roadmap.md) for the milestones this was planned against.
 
 ## Attribution and disclaimer
 

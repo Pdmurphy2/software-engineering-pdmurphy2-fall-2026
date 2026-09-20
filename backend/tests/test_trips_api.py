@@ -6,6 +6,7 @@ from app.main import app
 from app.planning import trip_planner
 from app.providers import ors
 from app.providers.ors import RouteNotFoundError
+from app.providers.retry import ProviderError
 from app.weather import forecast_service
 from tests.factories import DEPARTURE, clear_forecast, long_hiking_route
 
@@ -108,6 +109,28 @@ def test_route_too_long_returns_400(monkeypatch, client):
     assert response.json()["detail"]["error"]["code"] == "ROUTE_TOO_LONG"
 
 
+def test_out_of_range_latitude_is_rejected(client):
+    # found via external audit: an unconstrained lat/lon let the
+    # frontend's Number("") == 0 bug (a cleared field silently becoming a
+    # real point at 0,0) through as "valid" -- now rejected at the
+    # boundary regardless of what produced the bad value
+    bad_request = _plan_request()
+    bad_request["origin"] = {"lat": 200.0, "lon": -107.0}
+
+    response = client.post("/api/v1/trips/plan", json=bad_request)
+
+    assert response.status_code == 422
+
+
+def test_out_of_range_longitude_is_rejected(client):
+    bad_request = _plan_request()
+    bad_request["origin"] = {"lat": 38.0, "lon": 200.0}
+
+    response = client.post("/api/v1/trips/plan", json=bad_request)
+
+    assert response.status_code == 422
+
+
 def test_invalid_mode_is_rejected_before_touching_any_provider(client):
     bad_request = _plan_request()
     bad_request["mode"] = "flying"
@@ -115,6 +138,52 @@ def test_invalid_mode_is_rejected_before_touching_any_provider(client):
     response = client.post("/api/v1/trips/plan", json=bad_request)
 
     assert response.status_code == 422  # Pydantic validation, not a 500 or a provider call
+
+
+def test_departure_at_without_a_timezone_offset_is_assumed_utc(monkeypatch, client):
+    # found via external audit, reproduced directly: datetime equality
+    # never raises for naive-vs-aware, it just always returns False -- a
+    # naive departure_at would make window.evaluate's forecast.times.index
+    # lookup miss every slot, silently turning a real "Dangerous" forecast
+    # into "Unknown" with no error at all. Same mocked forecast, same
+    # clock time, only the presence of the "+00:00" offset differs.
+    monkeypatch.setattr(trip_planner.ors, "get_route", lambda **kwargs: long_hiking_route())
+    monkeypatch.setattr(
+        forecast_service.open_meteo,
+        "get_forecasts",
+        lambda cells: [clear_forecast(*c, weather_code=95) for c in cells],  # 95 = thunderstorm, severity 4
+    )
+
+    request = _plan_request()
+    request["departure_at"] = DEPARTURE.replace(tzinfo=None).isoformat()  # no "+00:00" / "Z"
+
+    response = client.post("/api/v1/trips/plan", json=request)
+
+    assert response.status_code == 200
+    assert response.json()["summary"]["worst_severity"] == 4  # not None/Unknown
+
+
+def test_nfr4_weather_provider_outage_still_returns_the_route_not_a_502(monkeypatch, client):
+    # NFR-4: "failure of one provider degrades results ... rather than
+    # failing the whole request, except for routing, which is required."
+    # A successfully-computed route shouldn't be thrown away just because
+    # the weather provider is down.
+    monkeypatch.setattr(trip_planner.ors, "get_route", lambda **kwargs: long_hiking_route())
+
+    def failing_fetch(cells):
+        raise ProviderError("Open-Meteo returned 503")
+
+    monkeypatch.setattr(forecast_service.open_meteo, "get_forecasts", failing_fetch)
+
+    response = client.post("/api/v1/trips/plan", json=_plan_request())
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["route"]["coordinates"]  # the route survived the weather outage
+    assert len(body["checkpoints"]) > 0
+    assert body["summary"]["worst_severity"] is None  # Unknown, never a guessed Clear (FR-56)
+    assert body["summary"]["unknown_checkpoints"] == len(body["checkpoints"])
+    assert all(cp["weather"]["data_quality"] == "UNAVAILABLE" for cp in body["checkpoints"])
 
 
 def test_repeated_plan_request_reuses_the_cached_forecast(monkeypatch, client):

@@ -14,6 +14,57 @@
   overflow: hidden;
 }
 
+/* FR-2: while a "pick on map" mode is armed, the cursor signals it */
+.map--picking {
+  cursor: crosshair;
+}
+
+.place-search {
+  position: relative;
+}
+
+.place-search input {
+  width: 100%;
+}
+
+.place-search-results {
+  position: absolute;
+  z-index: 1000; /* above the Leaflet map, which sets its own high z-indexes */
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid #ccc;
+  border-top: none;
+  max-height: 200px;
+  overflow-y: auto;
+  /* Canvas/CanvasText: CSS system-color keywords that track the browser's
+     own light/dark choice -- this page has no theming system of its own
+     (color-scheme: light dark, no explicit body colors, see NOTES.md), so
+     a hardcoded background here would only be right in one mode */
+  background: Canvas;
+  color: CanvasText;
+}
+
+.place-search-result {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.place-search-result:hover,
+.place-search-result:focus-visible {
+  background: rgba(128, 128, 128, 0.2);
+}
+
 .trip-form {
   display: flex;
   flex-direction: column;
@@ -34,16 +85,59 @@
   color: #9ca3af;
 }
 
+.auth-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 1.5rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 0.9rem;
+}
+
+.auth-toggle {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.auth-toggle button {
+  font-weight: 400;
+}
+
+.auth-toggle button.active {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.auth-bar input {
+  padding: 0.3rem 0.5rem;
+}
+
 .trip-form fieldset {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 1rem;
   border: 1px solid #ccc;
   border-radius: 4px;
 }
 
+/* search box and the "pick on map" button each take the full row, so the
+   Lat/Lon pair (which should stay side by side) wraps onto its own line */
+.trip-form fieldset .place-search,
+.trip-form fieldset > button {
+  flex-basis: 100%;
+}
+
 .trip-form .checkbox {
   flex-direction: row;
   align-items: center;
+}
+
+.trip-form fieldset button.active {
+  background: #2563eb;
+  color: #fff;
 }
 
 .error {
@@ -53,6 +147,19 @@
 .summary {
   list-style: none;
   padding: 0;
+}
+
+/* labels a leg's own Summary/Timeline within a combined drive+hike result
+   (ADR-015) -- visually distinct from the h2s below it without changing
+   heading levels */
+.leg-label {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 2px solid #ccc;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.85rem;
+  color: #9ca3af;
 }
 
 .timeline {
@@ -73,6 +180,15 @@
   padding: 0.1rem 0.5rem;
   border-radius: 4px;
   font-weight: 600;
+}
+
+/* FR-25: flags partial/interpolated forecast data next to a severity
+   label -- title attribute carries the real explanation on hover/focus */
+.data-quality-flag {
+  margin-left: 0.3rem;
+  font-weight: 700;
+  color: #9ca3af;
+  cursor: help;
 }
 .severity-0 {
   background: #dcfce7;
@@ -97,4 +213,86 @@
 .severity-unknown {
   background: #e5e7eb;
   color: #374151;
+}
+
+.trail-catalog {
+  margin-bottom: 1.5rem;
+  padding: 0.75rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+
+.trail-catalog-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.trail-catalog-tabs button.active {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.trail-catalog input[type="text"] {
+  width: 100%;
+  margin-bottom: 0.75rem;
+  padding: 0.4rem 0.6rem;
+}
+
+.trail-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.trail-card {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+
+.trail-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.trail-card-rating {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.3rem 0;
+}
+
+.favorite-button.active {
+  background: #fef9c3;
+  color: #854d0e;
+}
+
+/* design.md §5.1's "never color alone" rule is about severity; a star
+   rating's own numeric value (shown alongside, e.g. "4.2 (7)") is the
+   text equivalent here, same principle */
+.star-rating {
+  font-size: 1.1rem;
+  letter-spacing: 0.1rem;
+  color: #d1d5db;
+}
+
+/* interactive stars are real <button>s (keyboard accessibility) -- reset
+   button chrome so they still look like plain inline glyphs */
+.star-rating--interactive .star {
+  border: none;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.star--filled {
+  color: #f59e0b;
 }

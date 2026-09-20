@@ -2,7 +2,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.auth import router as auth_router
+from app.api.geocode import router as geocode_router
 from app.api.health import router as health_router
+from app.api.trails import router as trails_router
 from app.api.trips import router as trips_router
 
 app = FastAPI(title="Route Weather Planner")
@@ -26,3 +28,5 @@ app.add_middleware(
 app.include_router(health_router, prefix="/api/v1")
 app.include_router(trips_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(geocode_router, prefix="/api/v1")
+app.include_router(trails_router, prefix="/api/v1")

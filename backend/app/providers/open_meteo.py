@@ -21,7 +21,16 @@ _VARIABLES = (
     "weather_code,temperature_2m,precipitation,wind_speed_10m,"
     "wind_gusts_10m,visibility,lightning_potential"
 )
-_FORECAST_DAYS = 7
+# Open-Meteo's forecast_days anchors coverage to *today's midnight*, not to
+# the moment of the request (confirmed live, see NOTES.md) -- so
+# forecast_days=7 requested late in the day falls short of a real 7 days
+# from now. 8 closes most of that gap, but not all of it: a request in the
+# last ~15 min before midnight, or one served a cached fetch from late the
+# prior day (forecast_service._CACHE_TTL is 60 min), can still fall short by
+# up to about a day in the cache case. Not chased further -- NFR-4's
+# graceful degradation (an Unknown checkpoint, not a crash) already covers
+# whatever remains.
+_FORECAST_DAYS = 8
 
 
 class Forecast:
@@ -32,6 +41,7 @@ class Forecast:
         elevation_m: float,
         times: list[datetime],
         series: dict[str, list[float | None]],
+        fetched_at: datetime,
     ) -> None:
         # lat/lon are the cell we asked for, NOT necessarily what
         # Open-Meteo echoes back in the response — two distinct nearby
@@ -43,6 +53,11 @@ class Forecast:
         self.elevation_m = elevation_m
         self.times = times  # UTC, aligned with each list in `series`
         self.series = series  # variable name -> values, e.g. series["temperature_2m"]
+        # FR-28: when this data was actually retrieved from the provider --
+        # "now" for a fresh fetch (set below), but a cache hit
+        # (forecast_service._deserialize) sets this to the original fetch
+        # time, not the moment it was read back out of the cache
+        self.fetched_at = fetched_at
 
 
 def get_forecasts(cells: list[tuple[float, float]]) -> list[Forecast]:
@@ -82,4 +97,11 @@ def _parse_forecast(cell: tuple[float, float], location: dict) -> Forecast:
     times = [datetime.fromisoformat(t).replace(tzinfo=UTC) for t in minutely["time"]]
     series = {variable: values for variable, values in minutely.items() if variable != "time"}
 
-    return Forecast(lat=lat, lon=lon, elevation_m=location["elevation"], times=times, series=series)
+    return Forecast(
+        lat=lat,
+        lon=lon,
+        elevation_m=location["elevation"],
+        times=times,
+        series=series,
+        fetched_at=datetime.now(UTC),
+    )

@@ -20,16 +20,25 @@ class ProviderError(Exception):
 
 def request_with_retry(request: Callable[[], httpx.Response]) -> httpx.Response:
     """Calls `request()` up to 3 times, backing off 1s/2s/4s, but only for
-    transient failures (timeouts, 429, 5xx). Returns the first response
-    that isn't a transient failure as-is — callers still need to check its
-    status code themselves, since e.g. a 404 can be a real answer, not an
-    error to retry past (see app.providers.ors.RouteNotFoundError).
+    transient failures (timeouts, connection failures, 429, 5xx). Returns
+    the first response that isn't a transient failure as-is — callers
+    still need to check its status code themselves, since e.g. a 404 can
+    be a real answer, not an error to retry past (see
+    app.providers.ors.RouteNotFoundError).
     """
     last_error: Exception | None = None
     for attempt in range(_MAX_ATTEMPTS):
         try:
             response = request()
-        except httpx.TimeoutException as exc:
+        except httpx.RequestError as exc:
+            # RequestError is the common parent of every transport-level
+            # failure -- timeouts, but also connection failures (DNS,
+            # refused, network unreachable), which used to be missed here:
+            # httpx.ConnectError is a *sibling* of httpx.TimeoutException
+            # under RequestError, not a subclass of it, so catching only
+            # TimeoutException let a connection failure skip retry
+            # entirely and surface as an unhandled exception instead of
+            # this module's own ProviderError.
             last_error = exc
             _sleep_before_retry(attempt)
             continue

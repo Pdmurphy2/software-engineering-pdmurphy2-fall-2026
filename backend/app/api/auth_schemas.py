@@ -2,12 +2,14 @@
 
 import uuid
 
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    password: str
+    # unconstrained str would let "" hash and store successfully -- 8 is a
+    # baseline, not a real complexity policy (out of scope for this project)
+    password: str = Field(min_length=8)
 
     # without this, "Pat@x.com" and "pat@x.com" register as two accounts
     # and a same-address-different-case login 401s

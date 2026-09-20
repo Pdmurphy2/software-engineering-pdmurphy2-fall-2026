@@ -35,26 +35,32 @@ def cumulative_times(
     elevations = _smooth_elevations([point[2] for point in geometry])
 
     cumulative_seconds = [0.0]
-    previous_slope = 0.0  # flat, until a real segment tells us otherwise
-    for i in range(1, len(geometry)):
-        lon1, lat1, _ = geometry[i - 1]
-        lon2, lat2, _ = geometry[i]
-        horizontal_km = haversine_km(lon1, lat1, lon2, lat2)
+    i = 1
+    while i < len(geometry):
+        # extend the window forward until it's wide enough for its own
+        # slope to mean anything, rather than borrowing a stale slope from
+        # wherever the last "long enough" segment happened to be. Real bug
+        # found via external audit: a whole run of sub-5m segments (dense
+        # OSM vertices, e.g. on a switchback) used to inherit whatever
+        # slope preceded the run -- 0.0 if the run started at the very
+        # first point -- silently ignoring the real elevation change
+        # happening across it. This measures that change directly instead.
+        j = i
+        lon0, lat0, _ = geometry[i - 1]
+        horizontal_km = 0.0
+        while True:
+            lonj, latj, _ = geometry[j]
+            horizontal_km = haversine_km(lon0, lat0, lonj, latj)
+            if horizontal_km * 1000 >= _MIN_SEGMENT_M or j == len(geometry) - 1:
+                break
+            j += 1
 
-        if horizontal_km * 1000 < _MIN_SEGMENT_M:
-            # too short a segment for its own slope to mean anything —
-            # inherit the surrounding terrain's grade instead of computing
-            # a fresh, noisy one (design.md's "merge with next segment",
-            # reinterpreted to keep one output value per input point)
-            slope = previous_slope
+        elev1, elev2 = elevations[i - 1], elevations[j]
+        if elev1 is None or elev2 is None or horizontal_km == 0:
+            slope = 0.0  # missing elevation, or a zero-length window: treat as flat (US-11)
         else:
-            elev1, elev2 = elevations[i - 1], elevations[i]
-            if elev1 is None or elev2 is None:
-                slope = 0.0  # missing elevation: treat as flat (US-11)
-            else:
-                slope = (elev2 - elev1) / (horizontal_km * 1000)
-                slope = max(-_SLOPE_CLAMP, min(_SLOPE_CLAMP, slope))
-            previous_slope = slope
+            slope = (elev2 - elev1) / (horizontal_km * 1000)
+            slope = max(-_SLOPE_CLAMP, min(_SLOPE_CLAMP, slope))
 
         # Tobler's hiking function. Peak speed is at slope = -0.05 (a
         # gentle downhill), not slope = 0 (flat) — that's what the +0.05
@@ -62,8 +68,19 @@ def cumulative_times(
         speed_kmh = 6 * math.exp(-3.5 * abs(slope + 0.05)) * pace_factor
         speed_kmh = max(speed_kmh, _MIN_SPEED_KMH)
 
-        segment_hours = horizontal_km / speed_kmh
-        cumulative_seconds.append(cumulative_seconds[-1] + segment_hours * 3600)
+        # this run's slope applies to every sub-segment inside it, each at
+        # its own real horizontal length -- one output value per input
+        # point is still required (the checkpoint generator interpolates
+        # between consecutive geometry points), just no longer computed
+        # from a borrowed slope
+        for k in range(i, j + 1):
+            lonk_prev, latk_prev, _ = geometry[k - 1]
+            lonk, latk, _ = geometry[k]
+            step_km = haversine_km(lonk_prev, latk_prev, lonk, latk)
+            segment_hours = step_km / speed_kmh
+            cumulative_seconds.append(cumulative_seconds[-1] + segment_hours * 3600)
+
+        i = j + 1
 
     return cumulative_seconds
 

@@ -63,3 +63,24 @@ def test_fr54_gives_up_after_max_retries(monkeypatch):
 
     with pytest.raises(ors.ProviderError):
         ors.get_route(origin=(-107.882607, 38.483141), destination=(-107.879, 38.464696), mode="hiking")
+
+
+def test_fr1_geocode_returns_real_places_with_label_lat_lon(monkeypatch):
+    fixture = _load_fixture("ors_geocode_ouray.json")
+    monkeypatch.setattr(ors.httpx, "get", lambda *a, **k: httpx.Response(200, json=fixture))
+
+    places = ors.geocode("Ouray, CO")
+
+    assert len(places) == 2
+    assert places[0].label == "Ouray County, CO, USA"
+    assert places[0].lon == pytest.approx(-107.73885)
+    assert places[0].lat == pytest.approx(38.163472)
+
+
+def test_geocode_returns_an_empty_list_when_ors_finds_no_matches(monkeypatch):
+    # ORS returns 200 with an empty features array for "no results" -- not
+    # a 404. A real, recorded response, not an assumption about the shape.
+    fixture = _load_fixture("ors_geocode_no_results.json")
+    monkeypatch.setattr(ors.httpx, "get", lambda *a, **k: httpx.Response(200, json=fixture))
+
+    assert ors.geocode("zzznonsensequeryxyz123") == []

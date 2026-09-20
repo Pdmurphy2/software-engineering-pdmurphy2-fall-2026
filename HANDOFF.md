@@ -1,5 +1,11 @@
 # Project Handoff
 
+> **Superseded for current status.** This was written for a hypothetical teammate before the project's
+> solo-course-project scope was confirmed (see `AGENTS.md`), and everything below is frozen at
+> planning-time. `CLAUDE.md` is the file that's actually kept current chunk to chunk — read that for
+> what's really built and how to run it. Sections 1–4 below (the project pitch, background, key
+> concepts) are still accurate as *background*; sections 5–7 (status, next steps, repo layout) are not.
+
 **Read this first if you're joining the project or picking up work.** It explains what we're building, where things stand, how the pieces connect, and what to do next.
 
 _Last updated: 2026-09-15 · Phase: Planning complete, feasibility spike next_

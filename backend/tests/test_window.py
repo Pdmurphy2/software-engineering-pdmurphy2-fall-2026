@@ -8,13 +8,44 @@ from app.weather import window
 
 FIXTURES = Path(__file__).parent / "fixtures"
 _BASE = datetime(2026, 9, 20, 0, 0, tzinfo=UTC)
+_NOW = datetime.now(UTC)  # a real "now" snapshot, used only for fetched_at defaults
+_NOW_FLOOR = _NOW.replace(minute=(_NOW.minute // 15) * 15, second=0, microsecond=0)  # nearest 15-min mark at/before now
 
 
-def _forecast(overrides: dict[datetime, dict] | None = None) -> Forecast:
+def _forecast_at(slot_time: datetime) -> Forecast:
+    """A forecast covering exactly [slot_time-15min, slot_time, slot_time+15min],
+    all calm/clear -- for tests that need a real forecast near a specific
+    now-relative time rather than the fixed _BASE."""
+    times = [slot_time - timedelta(minutes=15), slot_time, slot_time + timedelta(minutes=15)]
+    n = len(times)
+    return Forecast(
+        lat=39.5,
+        lon=-106.0,
+        elevation_m=2000.0,
+        times=times,
+        series={
+            "weather_code": [0] * n,
+            "temperature_2m": [15.0] * n,
+            "precipitation": [0.0] * n,
+            "wind_gusts_10m": [10.0] * n,
+            "visibility": [20000.0] * n,
+        },
+        fetched_at=_NOW,
+    )
+
+
+def _forecast(overrides: dict[datetime, dict] | None = None, fetched_at: datetime | None = None) -> Forecast:
     """A forecast covering _BASE-2h to _BASE+22h at 15-min resolution,
     every slot defaulting to calm/clear, with specific slots overridden.
     Indices near the start (i=-8..7, i.e. list index 0-15) are near
-    _BASE; a few tests hardcode those indices directly."""
+    _BASE; a few tests hardcode those indices directly.
+
+    fetched_at defaults to "now" -- fine for every existing test here,
+    none of which check data_quality/forecast_fetched_at. Tests that do
+    (data_quality is NATIVE_15/INTERPOLATED based on *real* wall-clock
+    proximity to the slot, design.md §4.4) build their own times relative
+    to datetime.now(UTC) instead of the fixed _BASE, deliberately, so they
+    don't go wall-clock-fragile the way a fixed reference time would."""
     times = [_BASE + timedelta(minutes=15 * i) for i in range(-8, 88)]
     series = {
         "weather_code": [0] * len(times),
@@ -27,7 +58,9 @@ def _forecast(overrides: dict[datetime, dict] | None = None) -> Forecast:
         i = times.index(t)
         for key, value in values.items():
             series[key][i] = value
-    return Forecast(lat=39.5, lon=-106.0, elevation_m=2000.0, times=times, series=series)
+    return Forecast(
+        lat=39.5, lon=-106.0, elevation_m=2000.0, times=times, series=series, fetched_at=fetched_at or _NOW
+    )
 
 
 def test_adr006_window_is_15_min_before_and_after_the_rounded_eta():
@@ -44,6 +77,56 @@ def test_adr006_window_is_15_min_before_and_after_the_rounded_eta():
     # invisible and the result would stay Clear
     assert result.worst_slot_at == slot_230
     assert result.severity == 4
+
+
+def test_a_naive_eta_is_treated_as_utc_not_silently_unmatched():
+    # found via external audit, reproduced directly: datetime equality
+    # never raises for naive-vs-aware, it just always returns False --
+    # forecast.times is always UTC-aware, so a naive eta used to make
+    # _slot_at's `forecast.times.index(target)` miss every slot and the
+    # whole result silently come back Unknown, with no error anywhere.
+    aware_eta = _BASE.replace(hour=14, minute=0)
+    naive_eta = aware_eta.replace(tzinfo=None)
+    forecast = _forecast({aware_eta: {"weather_code": 95}})  # thunderstorm, severity 4
+
+    result = window.evaluate(naive_eta, forecast, mode="driving")
+
+    assert result.severity == 4  # not None/Unknown
+
+
+def test_no_forecast_is_unavailable_not_a_crash():
+    # NFR-4: forecast_service returns None for a coordinate the provider
+    # couldn't be reached for at all -- window.evaluate has to handle that
+    # the same as "no usable slots", not raise
+    result = window.evaluate(_BASE, None, mode="driving")
+
+    assert result.severity is None
+    assert result.data_quality == "UNAVAILABLE"
+    assert result.forecast_fetched_at is None
+
+
+def test_fr25_data_quality_is_native_within_the_horizon_interpolated_beyond_it():
+    # deliberately built relative to a real "now" snapshot, not the fixed
+    # _BASE -- data_quality depends on real wall-clock proximity to the
+    # slot (design.md §4.4), so a fixed reference time here would make
+    # this test wall-clock-fragile the same way a naive FR-4 check would
+    near_eta = _NOW_FLOOR + timedelta(hours=1)
+    far_eta = _NOW_FLOOR + timedelta(hours=72)  # beyond the 48h native horizon
+
+    near_result = window.evaluate(near_eta, _forecast_at(near_eta), mode="driving")
+    far_result = window.evaluate(far_eta, _forecast_at(far_eta), mode="driving")
+
+    assert near_result.data_quality == "NATIVE_15"
+    assert far_result.data_quality == "INTERPOLATED"
+
+
+def test_fr28_forecast_fetched_at_is_reported():
+    fetched_at = _NOW - timedelta(minutes=20)
+    forecast = _forecast(fetched_at=fetched_at)
+
+    result = window.evaluate(_BASE, forecast, mode="driving")
+
+    assert result.forecast_fetched_at == fetched_at
 
 
 def test_fr21_worst_of_the_three_slots_wins_regardless_of_position():

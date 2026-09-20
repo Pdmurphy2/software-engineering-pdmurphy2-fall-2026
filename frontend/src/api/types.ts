@@ -33,6 +33,8 @@ export interface CheckpointWeather {
   precip_rate_mm_h: number | null;
   wind_gust_kmh: number | null;
   partial_data: boolean;
+  data_quality: "NATIVE_15" | "INTERPOLATED" | "UNAVAILABLE"; // FR-25
+  forecast_fetched_at: string | null; // FR-28
 }
 
 export interface Checkpoint {

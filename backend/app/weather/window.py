@@ -4,12 +4,13 @@ ADR-006). This is the actual point of the whole project.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from app.providers.open_meteo import Forecast
 from app.weather import severity
 
 _WINDOW_HALF_WIDTH = timedelta(minutes=15)
+_NATIVE_HORIZON = timedelta(hours=48)  # design.md §4.4: native 15-min horizon, default setting
 
 
 @dataclass
@@ -21,11 +22,35 @@ class WindowResult:
     precip_rate_mm_h: float | None
     wind_gust_kmh: float | None
     partial_data: bool  # some slots were Unknown, but the worst known slot isn't severe (design.md §4.5)
+    data_quality: str  # FR-25: NATIVE_15 | INTERPOLATED | UNAVAILABLE (design.md §4.4)
+    forecast_fetched_at: datetime | None  # FR-28
 
 
-def evaluate(eta: datetime, forecast: Forecast, mode: str) -> WindowResult:
+def evaluate(eta: datetime, forecast: Forecast | None, mode: str) -> WindowResult:
     """eta is the checkpoint's estimated arrival time (UTC, matching
-    forecast.times). mode is "driving" or "hiking"."""
+    forecast.times). mode is "driving" or "hiking". forecast is None when
+    the provider couldn't be reached for this checkpoint's cell at all
+    (NFR-4) -- treated the same as "no usable slots", not a crash."""
+    if forecast is None:
+        return WindowResult(
+            severity=None,
+            worst_slot_at=None,
+            weather_code=None,
+            temperature_c=None,
+            precip_rate_mm_h=None,
+            wind_gust_kmh=None,
+            partial_data=False,
+            data_quality="UNAVAILABLE",
+            forecast_fetched_at=None,
+        )
+
+    if eta.tzinfo is None:
+        # belt-and-suspenders alongside app/api/schemas.py's own
+        # normalization: forecast.times is always UTC-aware, and a naive
+        # eta would otherwise silently match nothing (see that file's
+        # comment for why) rather than raise -- this function shouldn't
+        # depend on every caller having remembered to normalize first
+        eta = eta.replace(tzinfo=UTC)
     slot0 = _round_to_nearest_15(eta)
     window_times = [slot0 - _WINDOW_HALF_WIDTH, slot0, slot0 + _WINDOW_HALF_WIDTH]
 
@@ -41,6 +66,8 @@ def evaluate(eta: datetime, forecast: Forecast, mode: str) -> WindowResult:
             precip_rate_mm_h=None,
             wind_gust_kmh=None,
             partial_data=False,
+            data_quality="UNAVAILABLE",
+            forecast_fetched_at=forecast.fetched_at,
         )
 
     # ADR-006: highest severity wins; ties broken by precip rate, then wind gust
@@ -50,6 +77,13 @@ def evaluate(eta: datetime, forecast: Forecast, mode: str) -> WindowResult:
     # severe enough that it wouldn't matter anyway (design.md §4.5)
     partial_data = len(known) < len(slots) and worst.severity < 2
 
+    # NATIVE_15 vs INTERPOLATED: the native horizon is a documented
+    # constant measured from *now*, not detectable from the response data
+    # itself (ADR-009's spike already established that) -- how far in the
+    # future the reported slot is from the moment of evaluation, not from
+    # whenever this forecast happened to be fetched or cached
+    data_quality = "NATIVE_15" if worst.at <= datetime.now(UTC) + _NATIVE_HORIZON else "INTERPOLATED"
+
     return WindowResult(
         severity=worst.severity,
         worst_slot_at=worst.at,
@@ -58,6 +92,8 @@ def evaluate(eta: datetime, forecast: Forecast, mode: str) -> WindowResult:
         precip_rate_mm_h=worst.raw["precip_rate_mm_h"],
         wind_gust_kmh=worst.raw["wind_gust_kmh"],
         partial_data=partial_data,
+        data_quality=data_quality,
+        forecast_fetched_at=forecast.fetched_at,
     )
 
 
