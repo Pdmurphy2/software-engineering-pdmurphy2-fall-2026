@@ -71,7 +71,14 @@ latitude=<lat1>,<lat2>,...&longitude=<lon1>,<lon2>,...
 `forecast_days` is 8, not 7: Open-Meteo anchors this window to today's
 midnight, not to the request's timestamp, so 7 falls short of a real 7 days
 from *now* for any request made after midnight (confirmed against a live
-response — see NOTES.md).
+response — see NOTES.md). 8 still doesn't fully close this: it covers a
+*departure instant* up to 7 days out, but not necessarily that departure's
+own trip duration (up to FR-7's 12h driving cap) plus the ±15 min window
+past it — a fetch made after roughly 11:30 that day, paired with a
+near-maximal-length trip departing 7 days later, can leave several hours
+of the trip's tail outside coverage. Accepted rather than chased further;
+see `open_meteo.py`'s `_FORECAST_DAYS` comment and NOTES.md for the full
+reasoning and why NFR-4's graceful degradation covers it.
 
 **Limits and terms**
 - Free use requires fewer than 10,000 calls per day, 5,000 per hour, and 600 per minute, for non-commercial purposes only, under CC BY 4.0.

@@ -34,7 +34,7 @@ over looking process-correct.
 | Area | Tools |
 |---|---|
 | Python | No linter/formatter configured — kept simple on purpose for a one-week solo build. The block-comment rule in `AGENTS.md` (one or two lines per logical block) matters more here than automated style enforcement, since the point is Pat being able to narrate the code, not pass a linter. |
-| TypeScript | `oxlint` (`npm run lint`), `tsc -b` (type checking, part of `npm run build`) |
+| TypeScript | `oxlint` (`npm run lint`), `tsc -b` (type checking, part of `npm run build`), Vitest + React Testing Library (`npm test`) |
 | SQL | Alembic migrations only; never edit the schema by hand |
 
 ## Testing Rules
@@ -49,9 +49,13 @@ over looking process-correct.
 - Bug fixes include a test that fails without the fix.
 - Run the real suite before calling a chunk done — there's no CI to catch a skipped run:
   `docker compose run --rm api python -m pytest -v` (see `CLAUDE.md`'s Running It section).
-- Frontend changes: `npm run build` clean, and actually tried in a real browser. Claude can't verify
-  frontend behavior by itself (no headless browser tool) — Pat confirms it, same as every frontend
-  chunk this project.
+- Frontend changes: `npm run build` clean, `npm test` clean, and actually tried in a real browser.
+  Vitest + React Testing Library (added this session, see `NOTES.md`) covers component logic in
+  jsdom — async request-race regressions especially, the bug class an external audit found four
+  separate times before any of it was tested. It does **not** replace a real-browser check: jsdom has
+  no real layout/CSS engine and can't render Leaflet meaningfully, so visual correctness, actual
+  browser APIs, and anything MapView touches still need Pat's confirmation, same as before. Claude
+  still can't verify frontend behavior in a real browser by itself (no headless browser tool).
 
 ## Secrets
 
@@ -84,7 +88,8 @@ A chunk is done when:
 - [ ] It satisfies a real requirement ID from `docs/requirements.md` (or is a scoping/process task).
 - [ ] Tests were watched failing first, then made to pass.
 - [ ] The real test suite passes: `docker compose run --rm api python -m pytest -v`.
-- [ ] For frontend work: `npm run build` is clean and it's been confirmed in a real browser.
+- [ ] For frontend work: `npm run build` is clean, `npm test` is clean, and it's been confirmed in a
+      real browser.
 - [ ] Pat has read the diff and can explain why each part is there.
 - [ ] `CLAUDE.md`'s Status section is updated in the same pass.
 - [ ] Relevant docs from the table above are updated.

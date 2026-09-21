@@ -120,6 +120,30 @@ def test_fr25_data_quality_is_native_within_the_horizon_interpolated_beyond_it()
     assert far_result.data_quality == "INTERPOLATED"
 
 
+def test_data_quality_is_anchored_to_when_the_data_was_fetched_not_to_evaluation_time():
+    # found via a third external-audit pass: data_quality compared the
+    # slot's time against datetime.now(UTC) -- the moment of *evaluation*,
+    # not forecast.fetched_at, when the data was actually retrieved. That
+    # meant the exact same cached forecast, re-evaluated later with no new
+    # fetch, could silently flip from INTERPOLATED to NATIVE_15 purely
+    # because real wall-clock time passed -- waiting doesn't improve the
+    # resolution of data that's already sitting in the cache unchanged.
+    # Reproduced directly: a forecast fetched 1 hour ago, for a slot just
+    # past the 48h native horizon *measured from that fetch*, is still
+    # within 48h of right now -- the buggy anchor would call this NATIVE_15.
+    fetched_at = _NOW_FLOOR - timedelta(hours=1)
+    slot_time = fetched_at + timedelta(hours=48, minutes=30)  # 30 min past the horizon from fetch time
+
+    # _forecast_at always defaults fetched_at to _NOW -- overwritten directly
+    # here since this test specifically needs an OLDER fetch time
+    forecast = _forecast_at(slot_time)
+    forecast.fetched_at = fetched_at
+
+    result = window.evaluate(slot_time, forecast, mode="driving")
+
+    assert result.data_quality == "INTERPOLATED"
+
+
 def test_fr28_forecast_fetched_at_is_reported():
     fetched_at = _NOW - timedelta(minutes=20)
     forecast = _forecast(fetched_at=fetched_at)

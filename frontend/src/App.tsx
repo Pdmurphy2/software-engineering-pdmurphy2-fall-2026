@@ -143,6 +143,28 @@ function App() {
     setHikeResult(null);
   }
 
+  // pace/out-and-back only ever affect whichever leg is actually hiking --
+  // the primary plan when mode itself is "hiking", or just the chained
+  // hike leg when mode is "driving" (the drive leg always ignores both,
+  // see handleSubmit's options below), so that's the only *displayed*
+  // result this clears. It still invalidates the whole in-flight
+  // submission, though, not just the affected leg -- invalidateInFlightRequest()
+  // bumps one shared generation counter that both legs' awaits check, so a
+  // still-pending drive response gets discarded too even though pace
+  // doesn't change what it should look like. Not worth a per-leg counter
+  // just for that UX nicety. Found via a third external-audit pass:
+  // mode/departure/pace/out-and-back changing mid-flight didn't invalidate
+  // anything at all, so a response for the settings in place when submit
+  // was clicked could still land and display after they'd changed -- same
+  // bug class as #8, just missing from these four controls.
+  function clearStaleHikingOptionsResult() {
+    if (mode === "driving") {
+      clearStaleHikeResult();
+    } else {
+      clearStaleResult();
+    }
+  }
+
   function handlePlaceSelect(field: "origin" | "destination", place: Place) {
     if (field === "origin") {
       setOriginLat(String(place.lat));
@@ -283,7 +305,13 @@ function App() {
       <form onSubmit={handleSubmit} className="trip-form">
         <label>
           Mode
-          <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
+          <select
+            value={mode}
+            onChange={(e) => {
+              setMode(e.target.value as Mode);
+              clearStaleResult(); // mode changes the whole plan -- both legs are stale
+            }}
+          >
             <option value="hiking">Hiking</option>
             <option value="driving">Driving</option>
           </select>
@@ -441,7 +469,17 @@ function App() {
 
         <label>
           Departure
-          <input type="datetime-local" value={departureAt} onChange={(e) => setDepartureAt(e.target.value)} />
+          <input
+            type="datetime-local"
+            value={departureAt}
+            onChange={(e) => {
+              setDepartureAt(e.target.value);
+              // departure shifts every ETA on the drive leg, and (if
+              // chained) the hike leg's departure too, since that's
+              // derived from the drive's arrival -- both legs are stale
+              clearStaleResult();
+            }}
+          />
         </label>
 
         {/* pace/out-and-back apply to whichever leg is actually hiking
@@ -451,14 +489,27 @@ function App() {
           <>
             <label>
               Pace
-              <select value={pace} onChange={(e) => setPace(e.target.value as Pace)}>
+              <select
+                value={pace}
+                onChange={(e) => {
+                  setPace(e.target.value as Pace);
+                  clearStaleHikingOptionsResult();
+                }}
+              >
                 <option value="slow">Slow</option>
                 <option value="average">Average</option>
                 <option value="fast">Fast</option>
               </select>
             </label>
             <label className="checkbox">
-              <input type="checkbox" checked={outAndBack} onChange={(e) => setOutAndBack(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={outAndBack}
+                onChange={(e) => {
+                  setOutAndBack(e.target.checked);
+                  clearStaleHikingOptionsResult();
+                }}
+              />
               Out and back
             </label>
           </>
@@ -552,14 +603,12 @@ function TripResult({
                 <DataQualityNote weather={cp.weather} />
               </td>
               <td>
-                {/* FR-23: the worst slot's own time can differ from the checkpoint's
-                    ETA by up to 15 min (it's the worst of the ETA-15/ETA/ETA+15
-                    window, not necessarily the ETA slot itself) -- surfaced as a
-                    tooltip rather than a whole extra column, since it matches the
-                    already-shown ETA in the common case. */}
-                <span title={worstSlotTimeTitle(cp.eta, cp.weather.worst_slot_at)}>
-                  {weatherCodeLabel(cp.weather.weather_code)}
-                </span>
+                {/* FR-23's worst-slot time and FR-28's retrieval time both
+                    surfaced as a tooltip here rather than two more columns
+                    -- the timeline is already at 8 columns, and both match
+                    the already-shown ETA / are unremarkable in the common
+                    case, so a hover beats permanent clutter. */}
+                <span title={conditionTooltip(cp.eta, cp.weather)}>{weatherCodeLabel(cp.weather.weather_code)}</span>
               </td>
               <td>{formatTemperature(cp.weather.temperature_c)}</td>
               <td>{formatPrecipRate(cp.weather.precip_rate_mm_h)}</td>
@@ -648,14 +697,25 @@ function DataQualityNote({ weather }: { weather: CheckpointWeather }) {
 
 // FR-23's "worst slot's ... time" -- worst_slot_at is which of the three
 // ETA-15/ETA/ETA+15 slots actually produced the worst reading, which isn't
-// always the ETA slot itself. No tooltip when they match (the common case)
-// or when either side is missing (Unknown severity already covers that).
-// Compares parsed instants, not raw ISO strings -- the backend's exact
-// serialization (fractional seconds, offset form) isn't a contract this
-// should depend on for equality.
-function worstSlotTimeTitle(eta: string, worstSlotAt: string | null): string | undefined {
-  if (worstSlotAt === null || Date.parse(worstSlotAt) === Date.parse(eta)) return undefined;
-  return `Worst conditions were at ${formatTime(worstSlotAt)}, not this checkpoint's ETA`;
+// always the ETA slot itself. Compares parsed instants, not raw ISO
+// strings -- the backend's exact serialization (fractional seconds, offset
+// form) isn't a contract this should depend on for equality.
+//
+// FR-28/NFR-7 (found via a third external-audit pass: forecast_fetched_at
+// reached the frontend's types all along but nothing ever rendered it --
+// "every forecast shown includes ... retrieval time" was unmet): when this
+// checkpoint's weather was actually retrieved from the provider. null for
+// an UNAVAILABLE checkpoint (severity is already "Unknown" in that case,
+// so there's nothing to attach a retrieval time to).
+function conditionTooltip(eta: string, weather: CheckpointWeather): string | undefined {
+  const parts: string[] = [];
+  if (weather.forecast_fetched_at !== null) {
+    parts.push(`Forecast retrieved at ${formatTime(weather.forecast_fetched_at)}`);
+  }
+  if (weather.worst_slot_at !== null && Date.parse(weather.worst_slot_at) !== Date.parse(eta)) {
+    parts.push(`Worst conditions were at ${formatTime(weather.worst_slot_at)}, not this checkpoint's ETA`);
+  }
+  return parts.length > 0 ? parts.join(" -- ") : undefined;
 }
 
 export default App;

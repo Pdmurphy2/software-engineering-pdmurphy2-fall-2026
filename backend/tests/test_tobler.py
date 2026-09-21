@@ -1,8 +1,10 @@
 import json
+import math
 from pathlib import Path
 
 import pytest
 
+from app.planning.geo import haversine_km
 from app.planning.travel_time import tobler
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -105,3 +107,67 @@ def test_real_montrose_route_takes_a_plausible_time():
     # 3.05 km at the ~5 km/h flat-ground baseline is ~37 min; ADR-010 found
     # this trail is gentle terrain, so it should land in that neighborhood
     assert times[-1] / 60 == pytest.approx(37, rel=0.25)
+
+
+def _bearing_offset(lon: float, lat: float, distance_km: float, bearing_deg: float) -> tuple[float, float]:
+    """Move (lon, lat) by distance_km along a compass bearing (0 = north,
+    180 = south) -- a flat-earth approximation, fine at meter scale. The
+    test below verifies the resulting distances directly with the real
+    haversine_km rather than trusting this math, so an approximation error
+    here can't hide a real bug."""
+    lat_rad = math.radians(lat)
+    dlat = (distance_km / 111.32) * math.cos(math.radians(bearing_deg))
+    dlon = (distance_km / (111.32 * math.cos(lat_rad))) * math.sin(math.radians(bearing_deg))
+    return lon + dlon, lat + dlat
+
+
+def test_hairpin_bend_does_not_appear_artificially_steep():
+    # found via a second external-audit pass, after the merge-window fix
+    # above landed: the fix still measured slope using the straight-line
+    # (haversine) distance between the merged window's start and end
+    # points, not the actual path walked between them. That's harmless on a
+    # straight segment (the two distances coincide) but wrong on a bend --
+    # a hairpin's endpoints sit much closer together than the path
+    # connecting them, so the same real elevation change over a much
+    # shorter apparent "distance" reads as an artificially steep slope,
+    # and Tobler's function makes artificially steep terrain artificially
+    # slow.
+    lon0, lat0 = -107.0, 38.0
+    climb_m = 2.42
+    segment_km = 0.00303  # ~3.03 m per leg, each under _MIN_SEGMENT_M -- forces a merge
+
+    # straight: two collinear segments heading due north
+    lon1, lat1 = _bearing_offset(lon0, lat0, segment_km, bearing_deg=0)
+    lon2, lat2 = _bearing_offset(lon1, lat1, segment_km, bearing_deg=0)
+    straight = [(lon0, lat0, 100.0), (lon1, lat1, 100.0 + climb_m / 2), (lon2, lat2, 100.0 + climb_m)]
+
+    # hairpin: same two leg lengths, second leg sharply reverses course --
+    # a 150 deg turn from the first leg's heading, deliberately NOT a full
+    # 180 deg U-turn. A full reversal lands back close enough to the start
+    # point, at this coordinate scale, that floating-point rounding inside
+    # haversine_km can make the endpoint distance compute as EXACTLY 0.0 --
+    # which trips this function's *other* zero-distance guard (elev1 is
+    # None or elev2 is None or path_km == 0: slope = 0.0, i.e. "flat") and
+    # tests that branch instead of the steep-slope bug this is actually
+    # checking for. Caught by advisor re-deriving the arithmetic after the
+    # first version of this test gave a result backwards from Codex's own
+    # reproduction -- confirmed directly below, not just reasoned about.
+    lon1h, lat1h = _bearing_offset(lon0, lat0, segment_km, bearing_deg=0)
+    lon2h, lat2h = _bearing_offset(lon1h, lat1h, segment_km, bearing_deg=150)
+    hairpin = [(lon0, lat0, 100.0), (lon1h, lat1h, 100.0 + climb_m / 2), (lon2h, lat2h, 100.0 + climb_m)]
+
+    # confirm this geometry is actually a hairpin before trusting the
+    # comparison below -- endpoint-to-endpoint distance much shorter than
+    # the real path length, but still meaningfully nonzero (not the
+    # degenerate near-0m case described above) -- verified directly rather
+    # than assumed
+    path_km = haversine_km(lon0, lat0, lon1h, lat1h) + haversine_km(lon1h, lat1h, lon2h, lat2h)
+    endpoint_km = haversine_km(lon0, lat0, lon2h, lat2h)
+    assert 0.0005 < endpoint_km < path_km * 0.5
+
+    straight_time = tobler.cumulative_times(straight, pace="average")[-1]
+    hairpin_time = tobler.cumulative_times(hairpin, pace="average")[-1]
+
+    # same real path distance, same real elevation change -> same real
+    # slope -> should take about the same time, regardless of the bend
+    assert hairpin_time == pytest.approx(straight_time, rel=0.1)

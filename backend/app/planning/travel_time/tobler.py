@@ -45,21 +45,37 @@ def cumulative_times(
         # slope preceded the run -- 0.0 if the run started at the very
         # first point -- silently ignoring the real elevation change
         # happening across it. This measures that change directly instead.
+        #
+        # Second bug, found by a later audit pass: "wide enough" and the
+        # slope itself must both be measured along the actual PATH walked
+        # through the window, not the straight-line (haversine) distance
+        # between the window's start and end points. Those two distances
+        # only coincide on a straight segment -- on a bend or hairpin, the
+        # endpoints sit much closer together than the path connecting them,
+        # so the same real elevation change over that shorter apparent
+        # distance reads as an artificially steep slope. Fixed by
+        # accumulating each sub-segment's own length as the window
+        # extends, and reusing those exact lengths below instead of
+        # recomputing them.
         j = i
-        lon0, lat0, _ = geometry[i - 1]
-        horizontal_km = 0.0
+        lon_prev, lat_prev, _ = geometry[i - 1]
+        path_km = 0.0
+        segment_lengths_km: list[float] = []
         while True:
-            lonj, latj, _ = geometry[j]
-            horizontal_km = haversine_km(lon0, lat0, lonj, latj)
-            if horizontal_km * 1000 >= _MIN_SEGMENT_M or j == len(geometry) - 1:
+            lon_cur, lat_cur, _ = geometry[j]
+            step_km = haversine_km(lon_prev, lat_prev, lon_cur, lat_cur)
+            path_km += step_km
+            segment_lengths_km.append(step_km)
+            if path_km * 1000 >= _MIN_SEGMENT_M or j == len(geometry) - 1:
                 break
+            lon_prev, lat_prev = lon_cur, lat_cur
             j += 1
 
         elev1, elev2 = elevations[i - 1], elevations[j]
-        if elev1 is None or elev2 is None or horizontal_km == 0:
+        if elev1 is None or elev2 is None or path_km == 0:
             slope = 0.0  # missing elevation, or a zero-length window: treat as flat (US-11)
         else:
-            slope = (elev2 - elev1) / (horizontal_km * 1000)
+            slope = (elev2 - elev1) / (path_km * 1000)
             slope = max(-_SLOPE_CLAMP, min(_SLOPE_CLAMP, slope))
 
         # Tobler's hiking function. Peak speed is at slope = -0.05 (a
@@ -69,14 +85,12 @@ def cumulative_times(
         speed_kmh = max(speed_kmh, _MIN_SPEED_KMH)
 
         # this run's slope applies to every sub-segment inside it, each at
-        # its own real horizontal length -- one output value per input
-        # point is still required (the checkpoint generator interpolates
-        # between consecutive geometry points), just no longer computed
-        # from a borrowed slope
-        for k in range(i, j + 1):
-            lonk_prev, latk_prev, _ = geometry[k - 1]
-            lonk, latk, _ = geometry[k]
-            step_km = haversine_km(lonk_prev, latk_prev, lonk, latk)
+        # its own real path length (already measured above, while the
+        # window was extending) -- one output value per input point is
+        # still required (the checkpoint generator interpolates between
+        # consecutive geometry points), just no longer computed from a
+        # borrowed slope or a straight-line shortcut across a bend
+        for step_km in segment_lengths_km:
             segment_hours = step_km / speed_kmh
             cumulative_seconds.append(cumulative_seconds[-1] + segment_hours * 3600)
 

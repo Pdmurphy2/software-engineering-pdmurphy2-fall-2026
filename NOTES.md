@@ -1160,7 +1160,15 @@ per Pat's instruction ("you can do the smaller ones").
   so a fetch made late on day D (anchored to D's midnight) can still be served, un-refetched, to a
   request arriving up to an hour into day D+1 -- and that request's own "7 days from now" has already
   rolled forward a full calendar day relative to what the cached fetch's window covers, a gap much
-  larger than "a few minutes." Didn't chase either with `forecast_days=9` (or a cache-invalidate-at-
+  larger than "a few minutes."
+  **Correction (chunk 14g): this whole accounting was still too small.** Codex's third audit pass
+  supplied a case neither (1) nor (2) above covers: it's not just about whether the *departure
+  instant* falls within coverage -- the trip has its own duration (up to FR-7's 12h driving cap) and
+  the weather window needs +-15min past the last checkpoint too. Worked out the real worst case: any
+  fetch made after roughly 11:30 that day, paired with a near-maximal-length trip departing 7 days
+  later, leaves the trip's *tail* -- up to ~12 hours of it -- outside coverage, not minutes. See chunk
+  14g below for the full corrected reasoning and the updated `open_meteo.py`/`data-sources.md` comments.
+  Didn't chase either with `forecast_days=9` (or a cache-invalidate-at-
   midnight rule): NFR-4's graceful degradation (an Unknown checkpoint, already built this session)
   already covers whatever remains without a crash or wrong data, and the live verification above
   only exercised the fresh-fetch path, not this cache-crossing-midnight case specifically.
@@ -1251,4 +1259,317 @@ re-verified by a clean rebuild; still not browser-verified (no headless-browser 
 that explicitly for Pat, same as every other frontend change this session, rather than letting the
 backend-only live-verification implicitly cover work it didn't actually check.
 
-Next up per Pat's plan: a final Codex re-audit.
+## 2026-09-21 (cont'd) -- chunk 14f, Codex's second-audit finding: the Tobler merge-window bug wasn't fully fixed
+
+Pat ran Codex's re-audit as planned. Datetime fix: cleared outright ("Naive, Z-suffixed, and equivalent
+-06:00 timestamps all returned severity 4 with zero unknown checkpoints"). Original Tobler fix (chunk
+14a's short-segment fix): also cleared -- Codex reproduced the straight 400m/80m climb at 568.9s (4m
+spacing) vs 562.1s (8m spacing), close enough to be the same real climb measured two ways, and
+confirmed Montrose unchanged at 36.95 min, matching this session's own figure exactly.
+
+**But chunk 14a's fix had a second, real bug of its own, caught by Codex's own reproduction, not by
+anything checked here first.** `tobler.py`'s merge-window logic (the fix for the *first* bug) measured
+the window's width -- and the slope across it -- using the straight-line (haversine) distance between
+the window's start and end points, not the actual path walked between them. Fine on a straight
+segment, where the two distances coincide (which is exactly why chunk 14a's own straight-geometry
+regression test passed and never caught this). Wrong on a bend: a hairpin's endpoints sit much closer
+together than the path connecting them, so the identical real elevation change over that shorter
+apparent distance reads as an artificially steep slope, and Tobler's function makes artificially steep
+terrain artificially (and wrongly) slow. Codex reproduced it directly: identical 12.12m path distance
+and 2.42m ascent took 17.45s in a straight line versus 67.86s around a hairpin -- same real climb, 4x
+the time, purely from the bend.
+
+Fixed by accumulating each sub-segment's own length as the merge window extends (`path_km`,
+`segment_lengths_km` in `tobler.py`), instead of recomputing the straight-line endpoint-to-endpoint
+distance on every iteration -- that accumulated length is then used both for the 5m-threshold check
+and the slope calculation, and reused directly (not recomputed) for the final per-sub-segment timing
+loop, which is also a small efficiency win (one haversine call per segment instead of two).
+
+Added `test_hairpin_bend_does_not_appear_artificially_steep` to `test_tobler.py`, per Codex's own
+explicit ask ("the new test only covers straight geometry"). Built two synthetic 3-point geometries
+with a `_bearing_offset` helper (flat-earth approximation, fine at meter scale) -- one straight
+(two collinear northward legs), one a hairpin (same two leg lengths, second leg reverses course) --
+both with identical total path distance and identical total elevation gain.
+
+**First version of this test was itself wrong, caught by advisor, not by anything checked here
+first.** The hairpin's second leg used `bearing_deg=180` (a full U-turn) -- run against the unfixed
+code, that version came out with the hairpin *faster* than straight (4.33s vs 17.53s), backwards from
+Codex's own reported direction (67.86s vs 17.45s, hairpin *slower*). I'd noticed the mismatch and
+waved it off as "approximate mental arithmetic" instead of chasing it -- wrong call. Advisor re-derived
+it: `cos(180°) = -1` exactly and `sin(180°) ≈ 1.2e-16`, so a full-reversal second leg lands back on the
+start point closely enough that `haversine_km`'s internal `asin(sqrt(a))` rounds to *exactly* 0.0 in
+floating point -- confirmed directly (`haversine_km(...)` on that exact geometry prints `0.0`). That
+zero then trips the function's *other* guard (`elev1 is None or elev2 is None or path_km == 0: slope =
+0.0`, i.e. "treat as flat"), not the steep-slope bug this test was supposed to exercise. A fix that
+only special-cased exactly-coincident endpoints while still using straight-line distance for an
+ordinary bend would have passed that version of the test and left Codex's real case broken.
+
+Fixed the test itself: second leg's bearing changed from 180 to 150 (a sharp turn, not a full U-turn),
+giving a small but genuinely nonzero endpoint distance (~1.57m against a 6.06m path -- confirmed
+directly via `haversine_km`, not assumed). Added a floor to the geometry self-check
+(`0.0005 < endpoint_km < path_km * 0.5`) so a future degenerate case fails the self-check loudly
+instead of silently testing the wrong branch again. Re-ran red against the unfixed code with the
+corrected bearing: **43.58s hairpin vs 17.53s straight** -- hairpin genuinely slower this time,
+matching Codex's own direction. Green after restoring the real fix (backed up to a temp file before
+reverting it for the red check, restored after, never left half-applied); rest of `test_tobler.py` (including
+the straight-geometry and dense-short-segment tests from chunk 14a) stayed green throughout, confirming
+none of this regressed the first fix.
+
+Live-rechecked the real Montrose fixture post-fix: still 36.95 min, unchanged (gentle terrain, no real
+hairpins). Re-ran all 5 trail-catalog trails' live out-and-back durations through the real running
+server as a sanity check (Blue Lakes 161.0 min, Hanging Lake 135.5 min, Maroon Bells 90.4 min, Montrose
+95.8 min, Royal Arch 105.2 min) -- none of these have ever been cited verbatim anywhere in the docs
+(only geometry-derived distance/elevation figures were, e.g. ADR-018's "3.88km/431m gain" for Blue
+Lakes), so nothing needed correcting, same pattern as chunk 14a's own Montrose check.
+
+122 backend tests (1 new), full suite green. FR-4's date-range check remains the one item Codex itself
+explicitly reconfirmed as still deferred -- consistent with this session's own accounting, not a new
+finding.
+
+**Lesson worth keeping**: noticing a result that contradicts an external report's direction and
+writing it off as "approximate arithmetic" instead of chasing it is exactly how a wrong test would
+have shipped here. The fix itself was right the whole time; the first version of its regression test
+wasn't testing what it claimed to, and only advisor re-deriving the actual floating-point behavior
+caught it -- a passing (well, correctly-failing-red) test isn't proof it's failing for the reason
+claimed.
+
+Next up per Pat's plan: send this back to Codex for a final check.
+
+## 2026-09-21 (cont'd) -- chunk 14g, Codex's third audit pass: four real gaps in earlier fixes
+
+Pat forgot to tell Codex about the full audit history on the second pass, so this third pass reviewed
+everything fresh. Cleared outright: the corrected hairpin fix (17.449s both routes now), the dense-
+point climbing test, Montrose. Also re-confirmed as still correct: naive timestamps, weather-outage
+degradation, connection retries, blank-coordinate rejection, the driving-duration cap, stale place-
+search responses, keyboard-operable search/rating buttons. Also re-confirmed as already-known,
+deliberately-not-fixed: ADR-022's DB races, FR-4's range enforcement, NFR-11 cut, the ORM timestamp
+mismatch, the sub-2-minute checkpoint ambiguity.
+
+**The forecast_days=8 gap was NOT just a re-confirmation -- Codex's example exposed a real hole in
+the earlier accounting, caught by advisor, not by Codex being told it was already known.** Codex's
+own example (a fetch at 23:00, departure seven days later at 23:00, a two-hour trip) doesn't match
+either residual case documented in chunk 14e (a fresh fetch in the last ~15 min before midnight, or
+the cache-crossing-midnight case) -- 23:00 is neither. The real gap in the earlier reasoning: it only
+ever checked whether the *departure instant* falls within coverage, never the trip's own duration (up
+to FR-7's 12h driving cap) plus the +-15min window past the last checkpoint. Worked out the actual
+worst case: any fetch made after roughly 11:30 that day, paired with a near-maximal-length trip
+departing 7 days later, leaves up to ~12 hours of the trip's tail outside coverage -- not minutes.
+Corrected `open_meteo.py`'s comment, `data-sources.md`, and chunk 14e's entry above to say so. Still
+no code change (advisor's explicit call, agreed with): NFR-4's graceful degradation already covers
+whatever the fetch pattern misses, and closing this for every time-of-day/duration/cache-age
+combination would mean requesting well past 7 extra days for a case that's already handled safely.
+
+Four real gaps found, all fixed this pass:
+
+- **#8's invalidation was incomplete.** The generation-counter fix (chunk 14e) covered catalog picks
+  and map clicks, but not the mode/pace/out-and-back/departure-time controls -- Codex reproduced
+  each: change one while a plan is in flight, and the stale response for the old settings still lands
+  and displays. Root cause: those four `onChange` handlers never called `invalidateInFlightRequest()`
+  at all, confirmed by direct inspection before touching anything (`grep`-checked every `onChange` in
+  the form). Fixed by wiring all four in, matching the granularity already established for
+  `hikeDestination` changes: mode and departure invalidate both legs (`clearStaleResult()` -- mode
+  changes the whole plan type, and departure shifts both the drive's ETAs and, transitively, the
+  hike leg's departure, which is derived from the drive's arrival); pace and out-and-back only ever
+  affect whichever leg is actually hiking, so a new `clearStaleHikingOptionsResult()` helper picks
+  `clearStaleHikeResult()` when `mode === "driving"` (only the chained hike leg cares) or
+  `clearStaleResult()` otherwise (mode itself is "hiking", so the primary plan *is* the hiking result).
+- **A second, separate stale-response race in `TrailCatalog.tsx`.** `handleRate`/`handleToggleFavorite`
+  both `await` their mutation and then write results unconditionally -- no check that the signed-in
+  account was still the one that started the request. Reproduced by Codex: account A rates a trail
+  slowly, logs out, account B logs in before the response lands, and A's rating/favorite writes into
+  B's displayed state. This is a different bug from the earlier "`myRatings` doesn't reset on account
+  switch" fix (chunk 14c) -- that one covers the ordinary logout/login sequence; this one is a request
+  that's *still in flight* when the account changes underneath it, the same class of race #8 fixes for
+  `planTrip()`, just never applied here. Fixed with the same pattern: a `currentUserRef` that mirrors
+  `currentUser` live (a plain closure over `currentUser` is frozen at the render that created the
+  handler, so it can't tell "has the account changed since"), captured as `requestedBy` at the start
+  of each handler, checked against `currentUserRef.current` after each `await` before writing state.
+  `finally`'s `setBusyTrailId(null)` stays unconditional -- same reasoning as `handleSubmit`'s
+  `setLoading(false)`: nothing else would ever clear a stuck busy-state for that specific trail if it
+  were gated instead.
+- **FR-28's retrieval time reached the frontend's types and never got rendered.** `forecast_fetched_at`
+  has traveled correctly through the backend and `types.ts` since chunk 14b -- confirmed by `grep`,
+  it really was only ever referenced in the type definition, nowhere in `App.tsx`. NFR-7 explicitly
+  requires "every forecast shown includes its data quality label and retrieval time"; the data-quality
+  label was shown (chunk 14b), the retrieval time wasn't. Folded into the existing Condition-cell
+  tooltip (renamed `worstSlotTimeTitle` -> `conditionTooltip`, now reports both retrieval time and
+  worst-slot time in one hover) rather than a 9th timeline column -- the table just settled at 8 and
+  Pat confirmed it looked right, so adding more permanent width felt like the wrong tradeoff versus
+  a tooltip, the same choice already made for worst-slot-time and partial-data in chunk 14e.
+- **`data_quality` was anchored to evaluation time, not fetch time -- a real logic bug, not just a
+  missing feature.** `window.evaluate()` compared the worst slot's time against `datetime.now(UTC) +
+  _NATIVE_HORIZON` -- the moment the code happened to run, not `forecast.fetched_at`, when the data
+  was actually retrieved from Open-Meteo. Consequence, reproduced by Codex: the exact same cached
+  forecast, re-evaluated 45 minutes later with no new fetch, silently flipped from INTERPOLATED to
+  NATIVE_15 -- real time passing doesn't improve the resolution of data that's already sitting in the
+  cache unchanged; the data's actual native-vs-interpolated status was fixed the moment it was fetched.
+  The old code's own comment asserted this was deliberate ("how far... from the moment of evaluation,
+  not from whenever this forecast happened to be fetched") -- that reasoning itself was the bug, not
+  just the code. Fixed the anchor (`worst.at <= forecast.fetched_at + _NATIVE_HORIZON`) and the
+  comment. Added `test_data_quality_is_anchored_to_when_the_data_was_fetched_not_to_evaluation_time`:
+  built a forecast fetched 1 hour ago, for a slot 30 minutes past the 48h horizon *measured from that
+  fetch* but still within 48h of *right now* -- the exact shape of Codex's reproduction, chosen so the
+  buggy anchor and the correct anchor provably disagree regardless of exact test-run timing (worked
+  through the margin by hand: real `now()` is always >= the test's `_NOW_FLOOR` reference by
+  construction, so the buggy code's classification can't flip to the right answer by accident).
+  Watched it fail red (`NATIVE_15` instead of the expected `INTERPOLATED`) before applying the fix.
+  The existing `test_fr25_...` boundary test stayed green throughout -- it uses `fetched_at≈now()`
+  (a fresh-fetch scenario), where the two anchors happen to coincide, so it was never positioned to
+  catch this in the first place.
+
+123 backend tests (1 new), clean frontend build (tsc + vite), full live re-verification against the
+running server (rebuilt the api container to pick up the window.py fix; a real response now carries
+a real `forecast_fetched_at` and `data_quality: NATIVE_15` for a near-term departure, matching the
+fixed anchor). Sent back to Codex once more, per Pat's standing plan.
+
+## 2026-09-21 (cont'd) -- chunk 14h, Codex's fourth audit pass: one real bug, one more of the same class
+
+Codex confirmed all four of chunk 14g's fixes hold under independent reproduction (mode/pace/departure/
+out-and-back invalidation, the account-switch guard on rate/favorite mutations, the retrieval-time
+tooltip, and `data_quality` no longer drifting with evaluation time), plus the corrected hairpin fix.
+One real bug remained, and it's the *same class* as chunk 14g's #2 (the rate/favorite account-switch
+race), just on a different request in the same file that #2's fix didn't reach.
+
+- **`TrailCatalog.tsx`'s `listFavorites()` effect had no cancellation guard at all** -- found by Codex,
+  confirmed by direct inspection before touching anything: the `useEffect` keyed on `[currentUser]`
+  that fetches the favorites list (for both "My Favorites" and the favorite-button state in "All
+  Trails") returned no cleanup function, unlike the debounced search effect immediately below it in
+  the same file, which already has the `cancelled`-flag pattern. Codex's reproduction: account A's
+  favorites start loading, A logs out, B signs in and gets an (correctly) empty list -- then A's
+  delayed response lands anyway and applies A's favorites as B's. Worse than a display glitch: B's
+  favorite button for one of A's trails would then read "★ Favorited" when B never favorited it, so
+  clicking it sends `unfavoriteTrail` instead of `favoriteTrail` -- a wrong mutation, not just a wrong
+  display. Fixed with the identical `cancelled`-flag pattern already proven in the sibling search
+  effect in this same file (and in `PlaceSearch.tsx`) -- a `let cancelled = false` closure variable,
+  checked before both `setFavoriteIds` calls (success and the catch-branch fallback), flipped to
+  `true` in the effect's cleanup function so React runs it before the next `currentUser` change starts
+  a new fetch.
+  Swept the frontend before considering this done, specifically because this is now the *second*
+  unguarded-async bug found in `TrailCatalog.tsx` alone (chunk 14g's #2 covered the rating/favoriting
+  *mutations*, not this *listing* fetch) -- didn't want to fix this one and leave a third instance
+  lurking. First pass only checked `useEffect` call sites (all 8 across the frontend), which advisor
+  caught as too narrow: chunk 14g's own bug (#2, the rate/favorite race) wasn't in an effect at all,
+  it was in a plain async event handler, so "checked every effect" doesn't actually cover the bug
+  class being swept for. Redid it properly: grepped every `await `/`.then(` in the frontend, not just
+  inside `useEffect`. Full list: `App.tsx`'s `me()` call runs once on mount (`[]` deps, no "later run
+  supersedes an earlier one" race is possible with only one run ever); `handleSubmit`'s two
+  `planTrip()` calls are guarded by the generation counter; `MapView.tsx`'s three effects are all
+  synchronous Leaflet/DOM, no fetch involved; `PlaceSearch.tsx`'s search effect and `TrailCatalog.tsx`'s
+  own debounced search effect were already correctly guarded; `handleRate`/`handleToggleFavorite` are
+  guarded via `currentUserRef` (chunk 14g). The one genuinely new case: `AuthBar.tsx`'s `handleSubmit`
+  (login/register) and `handleLogout` were never checked before. Traced them rather than assuming --
+  both are safe *by construction*, not by an explicit guard: each is fully serialized by its own
+  `disabled={busy}` submit button (no way to start a second overlapping request from the same
+  handler), and the signed-in/signed-out views that render them are mutually exclusive branches on the
+  `user` prop, so the two handlers can never even be concurrently reachable in the first place. No fix
+  needed there, but worth having actually checked instead of assuming "two handlers, must be fine."
+  This was the only real gap, now closed.
+  No automated test for this -- this project has no frontend test runner (no Vitest, no `.test.*`/
+  `.spec.*` files exist anywhere in `frontend/`; confirmed by search, not assumed), so every frontend
+  fix this whole session has been verified by a clean build plus careful manual tracing against the
+  actual async control flow, never a real red-then-green cycle the way every backend fix has been.
+  Worth being explicit about that gap rather than letting five backend chunks' worth of rigorous
+  red/green discipline imply the frontend got the same bar -- it didn't, and can't, without adding a
+  test runner to the project (a real scope decision, not something to do unilaterally mid-audit-fix).
+- 123 backend tests (unchanged -- no backend work this round), clean frontend build. Codex explicitly
+  confirmed the documented deferred items (ADR-022, FR-4 range enforcement, NFR-11, ORM timestamp
+  mismatch, sub-2-minute checkpoint case, the forecast_days residual gap) remain deferred and
+  unchanged -- no new findings there. Sent back to Codex once more.
+
+## 2026-09-21 (cont'd) -- chunk 14i, frontend test infrastructure (Pat approved)
+
+Asked Pat directly whether to close the gap chunk 14h had just named out loud -- four rounds of an
+external audit finding the exact same bug class (an unguarded async request/effect), zero automated
+coverage on the frontend to catch any of them permanently. Recommended a scoped version (add the test
+runner once, write regression tests for the specific races already found, not a test-everything
+initiative) rather than either doing nothing or trying to cover the whole frontend. Pat approved.
+
+**Setup**: `npm install --save-dev vitest @testing-library/react @testing-library/jest-dom
+@testing-library/user-event jsdom`. `vite.config.ts` gained a `test` block (`environment: 'jsdom'`,
+`setupFiles: ['./src/setupTests.ts']`, `globals: true`) via `/// <reference types="vitest/config" />`
+-- Vitest reads config out of the existing `vite.config.ts` rather than a separate file, one config to
+keep in sync instead of two. `tsconfig.app.json`'s `types` array gained `vitest/globals` and
+`@testing-library/jest-dom` so `describe`/`it`/`expect`/the extended matchers type-check without a
+per-file import. `package.json` gained `test` (`vitest run`, single pass, what CI/CONTRIBUTING.md's
+definition-of-done means) and `test:watch` (`vitest`, for actually iterating). Installed and configured
+cleanly on the first attempt -- no environment friction this time, unlike this machine's earlier
+missing-node saga (see the chunk 8a entry).
+
+**What got tested, and why these three files specifically**: the three components that have actually
+had a real, reproduced async-race bug this session, not a survey of the whole frontend.
+
+- `PlaceSearch.test.tsx` -- the debounced-search stale-response guard (chunk 14c). Mocks
+  `searchPlaces`, uses hand-built "deferred" promises (a small `{promise, resolve}` helper) to control
+  exactly when a "Denver" search and a later "Boulder" search each resolve, independent of real
+  network/timer speed -- resolves Boulder first, then Denver, and asserts Denver's stale result never
+  overwrites Boulder's. Real timers throughout (a literal `await new Promise(r => setTimeout(r, 350))`
+  past the 300ms debounce), not fake timers -- fake-timer/React-act interactions have a real history
+  of subtle bugs in this exact stack (Vitest + RTL + React 19), and a few hundred extra ms of real wall
+  time per test is a trivial cost for a small suite. Also a control case: selecting a result calls
+  `onSelect` with the right place and closes the dropdown.
+- `TrailCatalog.test.tsx` -- four tests. (1) The `listFavorites` account-switch race (chunk 14h):
+  renders as account A, switches (via `rerender`) to account B before A's favorites request resolves,
+  confirms A's stale "this trail is favorited" response doesn't apply under B. (2) The rate-mutation
+  account-switch race (chunk 14g): A starts rating a trail (slow, deferred), B signs in before it
+  resolves, confirms the "Your rating" stars stay unfilled under B -- checked via each interactive
+  star's `star--filled` class, not just text presence, since the "Your rating" section itself renders
+  for any signed-in user regardless of whether they've rated. (3) A control case: the same rate flow
+  with no account switch actually updates "Your rating" -- confirms the guard doesn't block the
+  ordinary path. (4) The same account-switch guard exercised on `handleToggleFavorite` instead of
+  `handleRate`. `vi.mock("../api/trails", ...)` keeps the real `TrailsError` class intact (components
+  use `instanceof` on it) while mocking only the network functions.
+- `App.test.tsx` -- the mode-change-mid-flight invalidation (chunk 14g, the fix on top of the original
+  #8 generation-counter fix): submits a plan (deferred), changes Mode to "driving" while it's still in
+  flight, resolves the original (now-stale) response, confirms no `Timeline` renders -- the settings it
+  was planned for no longer match the form. Plus a control case: an ordinary non-racing submit does
+  render `Timeline`. Mocks `AuthBar`/`TrailCatalog`/`MapView` as null-rendering stubs and `api/auth`'s
+  `me()` -- not because those are untested (`TrailCatalog` has its own file above), but because this
+  test is specifically about `App.tsx`'s own generation-counter logic, and dragging in three other
+  components' real network calls (plus `MapView`'s real Leaflet/DOM work, which jsdom can't do
+  meaningfully -- no real layout engine) would test all of them at once instead of isolating the one
+  thing actually under test here.
+
+**Every test targeting an already-fixed bug was watched red-for-the-right-reason before being
+trusted, exactly like every backend fix this session** -- the first real validation that jsdom +
+React Testing Library actually catches these bugs, not just that the assertions read plausibly.
+Backed up each fixed file to `/tmp`, temporarily reverted the specific guard under test, reran, and
+confirmed: (1) `PlaceSearch` without its `cancelled` checks -- the DOM genuinely showed "Denver, CO"
+where "Boulder, CO" should be, and only that one test failed. (2) `TrailCatalog` without the
+`listFavorites` effect's cancellation guard -- the DOM genuinely showed "★ Favorited" leaking from
+account A into account B's render, again only that one test failing, the other five stayed green.
+(3) `App.tsx` without the mode-change `clearStaleResult()` call -- a real `<h2>Timeline</h2>` appeared
+in the DOM when it shouldn't have. Restored every fix from its backup and reran to confirm green again
+each time, same as the backend's established cp-to-/tmp-and-restore pattern.
+
+**Advisor caught that this claim was still false when first written -- the `handleRate`/
+`handleToggleFavorite` account-switch tests had NOT actually been red-checked**, despite the paragraph
+above (in its first draft) claiming "every test." I'd reasoned through why they should be non-vacuous
+rather than actually checking, which is exactly the mistake that produced the 180° hairpin test
+earlier in this session -- a passing test isn't evidence the guard it targets is load-bearing until
+it's been watched fail without that guard. Went back and did it properly: reverted both
+`currentUserRef` checks in `handleRate` and `handleToggleFavorite`, reran, and confirmed exactly those
+two tests failed (the rating-leak and favorite-leak tests) while the other six -- including the two
+control cases in the same file -- stayed green. Restored, reran, all 8 green again. The paragraph
+above is now accurate for real, not just plausible-sounding.
+
+Also fixed while in there: `App.test.tsx` never mocked `./api/geocode`, relying by accident on
+`PlaceSearch`'s own `query.trim().length < 2` guard to skip a real network call for the default empty
+query (both origin/destination `PlaceSearch` instances fire their debounce effect on mount). That's
+exactly the kind of latent risk `CONTRIBUTING.md`'s "never call live APIs in tests" rule exists to
+prevent -- fine today, but one query-typing test away from actually hitting `localhost:8000` for real.
+Added an explicit `vi.mock("./api/geocode", ...)`, which also cleared the `act()` warning noise from
+those two debounce effects, so a real warning later won't get lost in expected ones.
+
+**Also updated the two docs that had gone stale the moment this landed**: `CONTRIBUTING.md`'s Code
+Style table now lists Vitest + RTL; its Testing Rules and Definition of Done both gained `npm test`
+alongside `npm run build`, with an explicit line that this does NOT replace real-browser confirmation
+(jsdom's lack of a real layout/CSS engine means visual correctness and anything `MapView` touches
+still need Pat, same limitation as always -- automated tests here close the "was this logic exercised
+at all" gap, not the "does this look right" one). `CLAUDE.md`'s Stack section and Running It section
+both updated in the same pass.
+
+8 frontend tests (new), 123 backend tests (unchanged, no backend work this chunk), clean `npm test`,
+clean `npm run build`, clean backend suite re-confirmed. This is the first chunk all session where a
+frontend fix's correctness was verified by an automated red/green cycle rather than "build-clean plus
+careful manual tracing" -- worth remembering as the new bar for any frontend logic fix going forward,
+not just this batch.

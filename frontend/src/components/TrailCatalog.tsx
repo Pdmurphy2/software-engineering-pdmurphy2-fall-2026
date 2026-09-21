@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Trail } from "../api/trails";
 import { favoriteTrail, listFavorites, listTrails, rateTrail, TrailsError, unfavoriteTrail } from "../api/trails";
 import type { UserOut } from "../api/authTypes";
@@ -31,6 +31,18 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
   // Resets on reload -- an accepted, deliberate gap for this scope, not a bug
   const [myRatings, setMyRatings] = useState<Record<string, number>>({});
 
+  // mirrors currentUser so handleRate/handleToggleFavorite below can tell,
+  // after an await, whether the account is still the one that started the
+  // request -- found via a third external-audit pass: a slow rate/favorite
+  // request begun under account A could still land after B signed in,
+  // showing A's rating/favorite as B's. A plain closure over `currentUser`
+  // can't answer that (it's frozen at the render that created the handler);
+  // this ref always reads the live value.
+  const currentUserRef = useRef(currentUser);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
   // the favorites *list* (for "My Favorites") vs the favorite *id set*
   // (for showing the right button state in "All Trails" too) are both
   // driven by the same GET /me/favorites -- re-fetched whenever the signed-
@@ -52,9 +64,31 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
       setView("all");
       return;
     }
+    // found via a fourth external-audit pass: this request had no
+    // cancellation guard, unlike the debounced list effect right below it.
+    // Account A's listFavorites() could still resolve after A logged out
+    // and B signed in, applying A's favorites as B's -- and from there,
+    // clicking a button whose state now lies (shows "favorited" for a
+    // trail B never favorited) would send an unfavorite request instead
+    // of a favorite one. Same cancelled-flag pattern as the search effect
+    // below -- a different idiom from handleRate/handleToggleFavorite's
+    // currentUserRef check above on purpose, not by accident: those are
+    // plain event handlers with no natural "this run is superseded"
+    // signal, so they compare against a live ref; this is an *effect*
+    // keyed on [currentUser], where React already calls this cleanup
+    // before the next run starts, making a run-scoped closure flag both
+    // sufficient and the more idiomatic fit (matches the sibling effect).
+    let cancelled = false;
     listFavorites()
-      .then((favorites) => setFavoriteIds(new Set(favorites.map((t) => t.id))))
-      .catch(() => setFavoriteIds(new Set()));
+      .then((favorites) => {
+        if (!cancelled) setFavoriteIds(new Set(favorites.map((t) => t.id)));
+      })
+      .catch(() => {
+        if (!cancelled) setFavoriteIds(new Set());
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [currentUser]);
 
   // debounced search against the real catalog endpoint (FR-61), same
@@ -86,15 +120,26 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
   async function handleRate(trail: Trail, stars: number) {
     const csrfToken = getCookie("csrf_token");
     if (!csrfToken) return; // not actually signed in (or cookie unreadable) -- button is hidden in that case anyway
+    const requestedBy = currentUser;
     setBusyTrailId(trail.id);
     setError(null);
     try {
       const updated = await rateTrail(trail.id, stars, csrfToken);
+      // found via a third external-audit pass: without this check, a slow
+      // rate request begun under one account could still land after a
+      // different account signed in, showing the first account's rating
+      // as the second's
+      if (currentUserRef.current?.id !== requestedBy?.id) return;
       setTrails((current) => current.map((t) => (t.id === updated.id ? updated : t)));
       setMyRatings((current) => ({ ...current, [trail.id]: stars }));
     } catch (err) {
+      if (currentUserRef.current?.id !== requestedBy?.id) return;
       setError(err instanceof TrailsError ? `${err.code}: ${err.message}` : String(err));
     } finally {
+      // unconditional, not account-gated: the account-change effect above
+      // already resets favoriteIds/myRatings on its own, but nothing else
+      // would ever clear busyTrailId for this trail if this were skipped --
+      // same reasoning as App.tsx's setLoading(false) in handleSubmit
       setBusyTrailId(null);
     }
   }
@@ -102,12 +147,15 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
   async function handleToggleFavorite(trail: Trail) {
     const csrfToken = getCookie("csrf_token");
     if (!csrfToken) return;
+    const requestedBy = currentUser;
     setBusyTrailId(trail.id);
     setError(null);
     const isFavorited = favoriteIds.has(trail.id);
     try {
       if (isFavorited) {
         await unfavoriteTrail(trail.id, csrfToken);
+        // same account-change guard as handleRate above
+        if (currentUserRef.current?.id !== requestedBy?.id) return;
         setFavoriteIds((current) => {
           const next = new Set(current);
           next.delete(trail.id);
@@ -121,11 +169,14 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
         if (view === "favorites") setTrails((current) => current.filter((t) => t.id !== trail.id));
       } else {
         await favoriteTrail(trail.id, csrfToken);
+        if (currentUserRef.current?.id !== requestedBy?.id) return;
         setFavoriteIds((current) => new Set(current).add(trail.id));
       }
     } catch (err) {
+      if (currentUserRef.current?.id !== requestedBy?.id) return;
       setError(err instanceof TrailsError ? `${err.code}: ${err.message}` : String(err));
     } finally {
+      // unconditional -- same reasoning as handleRate's finally above
       setBusyTrailId(null);
     }
   }

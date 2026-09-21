@@ -78,11 +78,16 @@ def evaluate(eta: datetime, forecast: Forecast | None, mode: str) -> WindowResul
     partial_data = len(known) < len(slots) and worst.severity < 2
 
     # NATIVE_15 vs INTERPOLATED: the native horizon is a documented
-    # constant measured from *now*, not detectable from the response data
-    # itself (ADR-009's spike already established that) -- how far in the
-    # future the reported slot is from the moment of evaluation, not from
-    # whenever this forecast happened to be fetched or cached
-    data_quality = "NATIVE_15" if worst.at <= datetime.now(UTC) + _NATIVE_HORIZON else "INTERPOLATED"
+    # constant, not detectable from the response data itself (ADR-009's
+    # spike already established that) -- measured from when this forecast
+    # was actually FETCHED, not from the moment of evaluation. Found via a
+    # third external-audit pass: this used to anchor on datetime.now(UTC)
+    # (evaluation time), which meant the exact same cached forecast,
+    # re-evaluated later with no new fetch, could silently flip from
+    # INTERPOLATED to NATIVE_15 purely because real time passed -- waiting
+    # doesn't improve the resolution of data that's already sitting in the
+    # cache unchanged. The data's real resolution is fixed at fetch time.
+    data_quality = "NATIVE_15" if worst.at <= forecast.fetched_at + _NATIVE_HORIZON else "INTERPOLATED"
 
     return WindowResult(
         severity=worst.severity,

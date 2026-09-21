@@ -24,12 +24,22 @@ _VARIABLES = (
 # Open-Meteo's forecast_days anchors coverage to *today's midnight*, not to
 # the moment of the request (confirmed live, see NOTES.md) -- so
 # forecast_days=7 requested late in the day falls short of a real 7 days
-# from now. 8 closes most of that gap, but not all of it: a request in the
-# last ~15 min before midnight, or one served a cached fetch from late the
-# prior day (forecast_service._CACHE_TTL is 60 min), can still fall short by
-# up to about a day in the cache case. Not chased further -- NFR-4's
-# graceful degradation (an Unknown checkpoint, not a crash) already covers
-# whatever remains.
+# from now. 8 covers a departure instant up to 7 days out, but NOT
+# necessarily the trip's own tail: coverage ends at fetch-day+7, 23:45, and
+# a departure right at the 7-day mark still needs the trip's full duration
+# (up to FR-7's 12h driving cap) plus the +-15min window past that. Found
+# via a third external-audit pass, reproduced: any fetch made after
+# roughly 11:30 in the day, paired with a near-maximal-length trip
+# departing 7 days later, leaves the trip's tail (up to ~12h) outside
+# coverage -- a real gap measured in hours, not the "last 15 minutes
+# before midnight" this comment used to claim. A still-within-TTL cached
+# fetch from a day earlier (forecast_service._CACHE_TTL is 60 min) can add
+# close to another full day on top of that. Not chased further with a
+# bigger forecast_days or cache invalidation at midnight -- NFR-4's
+# graceful degradation (Unknown checkpoints for the uncovered tail, not a
+# crash or wrong data) already covers it, and closing this for every
+# fetch-time/duration/cache-age combination would mean requesting well
+# past 7 extra days for a case that's already handled safely.
 _FORECAST_DAYS = 8
 
 
@@ -74,9 +84,7 @@ def get_forecasts(cells: list[tuple[float, float]]) -> list[Forecast]:
         "forecast_days": _FORECAST_DAYS,
     }
 
-    response = request_with_retry(
-        lambda: httpx.get(f"{OPEN_METEO_BASE_URL}/v1/forecast", params=params, timeout=15.0)
-    )
+    response = request_with_retry(lambda: httpx.get(f"{OPEN_METEO_BASE_URL}/v1/forecast", params=params, timeout=15.0))
     if response.status_code >= 400:
         raise ProviderError(f"Open-Meteo returned {response.status_code}")
 
