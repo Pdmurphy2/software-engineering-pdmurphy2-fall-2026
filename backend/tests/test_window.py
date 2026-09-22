@@ -80,11 +80,9 @@ def test_adr006_window_is_15_min_before_and_after_the_rounded_eta():
 
 
 def test_a_naive_eta_is_treated_as_utc_not_silently_unmatched():
-    # found via external audit, reproduced directly: datetime equality
-    # never raises for naive-vs-aware, it just always returns False --
-    # forecast.times is always UTC-aware, so a naive eta used to make
-    # _slot_at's `forecast.times.index(target)` miss every slot and the
-    # whole result silently come back Unknown, with no error anywhere.
+    # Naive-vs-aware datetime equality never raises, it just always
+    # returns False -- a naive eta used to miss every slot silently.
+    # Background: CODE_NOTES.md#why-a-naive-eta-is-normalized-instead-of-rejected.
     aware_eta = _BASE.replace(hour=14, minute=0)
     naive_eta = aware_eta.replace(tzinfo=None)
     forecast = _forecast({aware_eta: {"weather_code": 95}})  # thunderstorm, severity 4
@@ -121,16 +119,11 @@ def test_fr25_data_quality_is_native_within_the_horizon_interpolated_beyond_it()
 
 
 def test_data_quality_is_anchored_to_when_the_data_was_fetched_not_to_evaluation_time():
-    # found via a third external-audit pass: data_quality compared the
-    # slot's time against datetime.now(UTC) -- the moment of *evaluation*,
-    # not forecast.fetched_at, when the data was actually retrieved. That
-    # meant the exact same cached forecast, re-evaluated later with no new
-    # fetch, could silently flip from INTERPOLATED to NATIVE_15 purely
-    # because real wall-clock time passed -- waiting doesn't improve the
-    # resolution of data that's already sitting in the cache unchanged.
-    # Reproduced directly: a forecast fetched 1 hour ago, for a slot just
-    # past the 48h native horizon *measured from that fetch*, is still
-    # within 48h of right now -- the buggy anchor would call this NATIVE_15.
+    # A forecast fetched 1 hour ago, for a slot just past the 48h native
+    # horizon *measured from that fetch*, is still within 48h of right
+    # now -- an anchor on evaluation time instead of fetch time would
+    # wrongly call this NATIVE_15. Background:
+    # CODE_NOTES.md#why-data_quality-is-anchored-to-fetch-time-not-evaluation-time.
     fetched_at = _NOW_FLOOR - timedelta(hours=1)
     slot_time = fetched_at + timedelta(hours=48, minutes=30)  # 30 min past the horizon from fetch time
 

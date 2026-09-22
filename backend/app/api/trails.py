@@ -21,10 +21,14 @@ router = APIRouter()
 
 
 class RateTrailRequest(BaseModel):
+    """POST /trails/{id}/rating's request body."""
+
     stars: int = Field(ge=1, le=5)
 
 
 class TrailOut(BaseModel):
+    """A catalog trail, with its rating aggregated on read (not stored)."""
+
     id: uuid.UUID
     name: str
     region: str
@@ -32,16 +36,17 @@ class TrailOut(BaseModel):
     destination: Point
     distance_m: float
     elevation_gain_m: float
-    average_rating: float | None  # None = no ratings yet, not 0
+    average_rating: float | None  # None = no ratings yet, not 0.
     rating_count: int
 
 
 @router.get("/trails", response_model=list[TrailOut])
 def list_trails(q: str | None = None, db: Session = Depends(get_db)) -> list[TrailOut]:
+    """List catalog trails, optionally filtered by a case-insensitive name search."""
     stmt = select(Trail)
     if q:
-        # a small curated catalog doesn't need real search infrastructure
-        # (ADR-021) -- a case-insensitive substring match on the name is enough
+        # A small curated catalog doesn't need real search infrastructure
+        # (ADR-021) -- a case-insensitive substring match on the name is enough.
         stmt = stmt.where(Trail.name.ilike(f"%{q}%"))
     trails = db.scalars(stmt.order_by(Trail.name)).all()
     return [_to_trail_out(trail, db) for trail in trails]
@@ -49,6 +54,11 @@ def list_trails(q: str | None = None, db: Session = Depends(get_db)) -> list[Tra
 
 @router.get("/trails/{trail_id}", response_model=TrailOut)
 def get_trail(trail_id: uuid.UUID, db: Session = Depends(get_db)) -> TrailOut:
+    """Get one catalog trail by id.
+
+    Raises:
+        HTTPException: 404 if no trail has that id.
+    """
     trail = _get_trail_or_404(trail_id, db)
     return _to_trail_out(trail, db)
 
@@ -61,11 +71,16 @@ def rate_trail(
     _csrf: None = Depends(require_csrf),
     db: Session = Depends(get_db),
 ) -> TrailOut:
+    """Rate a trail 1-5 stars, replacing the caller's existing rating if any (FR-64).
+
+    Raises:
+        HTTPException: 404 if no trail has that id.
+    """
     trail = _get_trail_or_404(trail_id, db)
 
     existing = db.get(TrailRating, {"trail_id": trail_id, "user_id": user.id})
     if existing is not None:
-        existing.stars = request.stars  # re-rating replaces, never duplicates (FR-64)
+        existing.stars = request.stars  # Re-rating replaces, never duplicates (FR-64).
     else:
         db.add(
             TrailRating(
@@ -83,10 +98,12 @@ def delete_rating(
     _csrf: None = Depends(require_csrf),
     db: Session = Depends(get_db),
 ) -> None:
+    """Remove the caller's rating for a trail, if one exists."""
     existing = db.get(TrailRating, {"trail_id": trail_id, "user_id": user.id})
     if existing is not None:
         db.delete(existing)
-        db.flush()  # autoflush=False (app/db/session.py) -- a same-session read right after this needs it gone now
+        # autoflush=False (app/db/session.py) -- a same-session read right after this needs it gone now.
+        db.flush()
 
 
 @router.post("/trails/{trail_id}/favorite", status_code=204)
@@ -96,7 +113,16 @@ def favorite_trail(
     _csrf: None = Depends(require_csrf),
     db: Session = Depends(get_db),
 ) -> None:
+    """Favorite a trail for the caller (idempotent -- favoriting twice is a no-op).
+
+    Raises:
+        HTTPException: 404 if no trail has that id.
+    """
     _get_trail_or_404(trail_id, db)
+
+    # The dict form of db.get() for TrailFavorite's composite primary key
+    # (user_id, trail_id) is verified genuinely load-bearing, not just
+    # coincidentally passing. Background: CODE_NOTES.md#why-the-composite-pk-favoriterating-lookup-is-trustworthy.
 
     existing = db.get(TrailFavorite, {"user_id": user.id, "trail_id": trail_id})
     if existing is None:
@@ -111,6 +137,7 @@ def unfavorite_trail(
     _csrf: None = Depends(require_csrf),
     db: Session = Depends(get_db),
 ) -> None:
+    """Remove a trail from the caller's favorites, if it's there."""
     existing = db.get(TrailFavorite, {"user_id": user.id, "trail_id": trail_id})
     if existing is not None:
         db.delete(existing)
@@ -119,6 +146,7 @@ def unfavorite_trail(
 
 @router.get("/me/favorites", response_model=list[TrailOut])
 def list_favorites(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[TrailOut]:
+    """List the caller's favorited trails."""
     stmt = (
         select(Trail)
         .join(TrailFavorite, TrailFavorite.trail_id == Trail.id)
@@ -130,6 +158,7 @@ def list_favorites(user: User = Depends(get_current_user), db: Session = Depends
 
 
 def _get_trail_or_404(trail_id: uuid.UUID, db: Session) -> Trail:
+    """Look up a trail by id, or raise the documented 404."""
     trail = db.get(Trail, trail_id)
     if trail is None:
         raise HTTPException(
@@ -139,8 +168,11 @@ def _get_trail_or_404(trail_id: uuid.UUID, db: Session) -> Trail:
 
 
 def _to_trail_out(trail: Trail, db: Session) -> TrailOut:
-    # computed on read, not denormalized onto Trail -- see models.py's
-    # TrailRating docstring for why
+    """Build a TrailOut, computing the average rating on read.
+
+    Computed here rather than denormalized onto Trail -- see models.py's
+    TrailRating docstring for why.
+    """
     avg_stars, count = db.execute(
         select(func.avg(TrailRating.stars), func.count(TrailRating.stars)).where(TrailRating.trail_id == trail.id)
     ).one()

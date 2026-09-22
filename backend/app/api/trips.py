@@ -22,11 +22,16 @@ router = APIRouter()
 
 @router.post("/trips/plan", response_model=PlanResponse)
 def plan_trip(request: PlanRequest, db: Session = Depends(get_db)) -> PlanResponse:
+    """Plan a trip and return its route, checkpoints, and weather (design §7.1).
+
+    Translates trip_planner's exceptions to the documented HTTP error
+    codes (design §7.5); trip_planner itself stays framework-agnostic.
+    """
     try:
         trip = trip_planner.plan(
-            # the request is user-facing (lat, lon); trip_planner and ORS
-            # both expect (lon, lat) — this swap is the one place that
-            # translation happens
+            # The request is user-facing (lat, lon); trip_planner and ORS
+            # both expect (lon, lat) -- this swap is the one place that
+            # translation happens.
             origin=(request.origin.lon, request.origin.lat),
             destination=(request.destination.lon, request.destination.lat),
             mode=request.mode,
@@ -44,9 +49,9 @@ def plan_trip(request: PlanRequest, db: Session = Depends(get_db)) -> PlanRespon
             status_code=400, detail={"error": {"code": "ROUTE_TOO_LONG", "message": str(exc)}}
         ) from exc
     except ProviderError as exc:
-        # covers both ORS and Open-Meteo -- they share this exception type
-        # (app.providers.retry), and design.md §7.5 doesn't distinguish
-        # which provider failed at the HTTP level
+        # Covers both ORS and Open-Meteo -- they share this exception type
+        # (app.providers.retry), and design §7.5 doesn't distinguish which
+        # provider failed at the HTTP level.
         raise HTTPException(
             status_code=502, detail={"error": {"code": "PROVIDER_ERROR", "message": str(exc)}}
         ) from exc
@@ -55,6 +60,7 @@ def plan_trip(request: PlanRequest, db: Session = Depends(get_db)) -> PlanRespon
 
 
 def _to_response(trip: TripPlan) -> PlanResponse:
+    """Translate trip_planner's domain objects into the API's response schema."""
     return PlanResponse(
         mode=trip.mode,
         summary=TripSummaryOut(

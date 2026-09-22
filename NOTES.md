@@ -824,6 +824,8 @@ saved (only Blue Lakes did).
   `GET /me/favorites`, reusing `get_current_user`/`require_csrf` from chunks 9a-9c completely as-is --
   zero new auth code needed. Average rating computed on read (`AVG`/`COUNT` via SQL), never
   denormalized onto `Trail`, per ADR-021's original reasoning.
+<a id="composite-pk-lookup"></a>
+
 - Advisor caught a real ambiguity before trusting the tests: `db.get(TrailRating, {"trail_id":...,
   "user_id":...})` (dict form for a composite PK) either works via SQLAlchemy's identity map, or it
   doesn't and a duplicate-prevention bug was being masked by something else -- those look identical
@@ -925,6 +927,8 @@ directly before touching anything, same discipline as every fix this session.
   those are ORS-derived, not tobler-derived) -- Hanging Lake and Royal Arch shifted +1.9min/+1.4min
   respectively (more switchback-heavy terrain, makes sense), Blue Lakes/Montrose/Maroon barely moved.
   None of those durations were ever written verbatim into a doc, so nothing needed correcting.
+<a id="naive-eta-bug"></a>
+
 - **Naive-datetime bug, real, confirmed by reading `window.py` directly then reproducing it live.**
   `_slot_at` does `forecast.times.index(target)`, a list lookup using `==`. Python's
   `datetime.__eq__` never raises for naive-vs-aware -- it just always returns `False` -- so a naive
@@ -1063,6 +1067,8 @@ field -- can't really do one without the other.
 
 ## 2026-09-21 (cont'd) -- chunk 14d, retry + FR-7 driving cap (Codex findings #6, #10)
 
+<a id="provider-retry-connect-error"></a>
+
 - **#6**: confirmed the exact claim directly (`issubclass(httpx.ConnectError, httpx.TimeoutException)`
   -> `False`) before touching anything -- they're siblings under `httpx.RequestError`, not parent/
   child, so `except httpx.TimeoutException` genuinely never caught a connection failure. No dedicated
@@ -1145,6 +1151,8 @@ per Pat's instruction ("you can do the smaller ones").
   rule for short trips would just create the "two checkpoints 30 seconds apart" problem it exists to
   prevent, for trips at the boundary). No real route in this project is anywhere close to 2 minutes
   end to end, so leaving this documented rather than special-cased.
+<a id="forecast-days-coverage"></a>
+
 - **#4, Open-Meteo's `forecast_days` under-covers a full 7 days from *now*.** Confirmed live before
   touching anything, per advisor's explicit instruction not to assume: two direct `urllib` calls
   against the real Open-Meteo API at `2026-09-20T22:51` UTC. `forecast_days=7` returned coverage only
@@ -1404,6 +1412,8 @@ Four real gaps found, all fixed this pass:
   worst-slot time in one hover) rather than a 9th timeline column -- the table just settled at 8 and
   Pat confirmed it looked right, so adding more permanent width felt like the wrong tradeoff versus
   a tooltip, the same choice already made for worst-slot-time and partial-data in chunk 14e.
+<a id="data-quality-anchor"></a>
+
 - **`data_quality` was anchored to evaluation time, not fetch time -- a real logic bug, not just a
   missing feature.** `window.evaluate()` compared the worst slot's time against `datetime.now(UTC) +
   _NATIVE_HORIZON` -- the moment the code happened to run, not `forecast.fetched_at`, when the data
@@ -1642,3 +1652,166 @@ internal renames. No new tests were added for this readability-only work.
 
 Providers, weather, API/database modules, and the frontend remain separate review chunks. The earlier
 Tobler/style changes are still present; nothing has been staged or committed by the agent.
+
+## 2026-09-21 — readability pass: provider adapters
+
+Codex's usage ran out after Pat had me independently audit its Tobler + planning-pipeline readability
+passes (verified via AST structural comparison, cross-reference link checking, and an independent
+full test run -- all held up; one finding, a softened "this repo deliberately differs from the field
+guide's comment density" framing in `AGENTS.md`, which Pat decided to leave as Codex wrote it). Pat
+then asked me to continue the same readability work, in the order NOTES.md's own prior entry already
+named: providers next.
+
+Applied the same standard (`AGENTS.md#readability-and-documentation`) to `retry.py`, `ors.py`,
+`open_meteo.py`, and their three test files. Google-style docstrings on every public function;
+dataclasses (`Step`, `Route`, `Place`) and the plain `Forecast` class gained field/attribute
+documentation matching the pattern already used for `Checkpoint`/`TripPlan`. Removed stale "chunk N"
+references from comments (`retry.py`'s module docstring, a `test_ors_provider.py` comment). Public
+signatures, return shapes, and every test assertion are unchanged.
+
+Two extended-history comments moved to a new `## Provider adapters` section in `CODE_NOTES.md`, with
+short in-code pointers left behind: (1) `retry.py`'s `ConnectError`-vs-`TimeoutException` sibling bug
+(Codex finding #6, chunk 14d) -- the inline comment now states the current fact in two lines instead
+of narrating the audit-finding history. (2) `open_meteo.py`'s `_FORECAST_DAYS` comment, which had
+accumulated three rounds of investigation (the original 7-to-8 fix, an initially-wrong "last 15
+minutes before midnight" framing, then the corrected "up to 12 hours" magnitude from a later audit
+pass) into a 19-line block -- condensed to a 5-line current-state summary plus a link to the full
+investigation. Added `<a id="provider-retry-connect-error">` and `<a id="forecast-days-coverage">`
+anchors to `NOTES.md` at the exact original chunk 14d/14e passages, so the link lands on the real
+trace, not just the top of a whole dated section.
+
+**Caught and fixed a real mistake in my own work before calling this done**: I'd written the
+`CODE_NOTES.md` headers as "Why retry catches RequestError, not just TimeoutException" and "Why
+forecast_days is 8, and why that still isn't complete coverage," but referenced short custom anchors
+(`#provider-retry-scope`, `#forecast-coverage-window`) from the source comments -- these don't match
+GitHub's auto-generated header slugs at all, unlike every anchor Codex's own pass used (which always
+let the header text itself be the anchor). Caught by writing a small script that extracts every
+`CODE_NOTES.md#...`/`NOTES.md#...` reference from the changed files and checks it against the real
+header slugs and `<a id>` tags, rather than eyeballing it the way I initially did -- the same
+methodology I used auditing Codex's pass, now turned on my own work. Renamed both headers ("Provider
+retry scope," "Forecast coverage window") to match the anchors already written into the code, instead
+of changing every code reference. Re-ran the link checker clean afterward.
+
+Validation: 18 provider-specific tests passed before editing and after; all 123 backend tests passed
+afterward. AST structural comparison (docstrings stripped, local identifiers alpha-renamed) confirmed
+all three source files unchanged in computation -- clean on the first run this time, unlike auditing
+Codex's `driving.py`/`checkpoints.py`, since this pass didn't reuse a name across two scopes or rename
+any function. No new tests needed; behavior didn't change.
+
+Weather, API/database modules, and the frontend remain for later passes.
+
+## 2026-09-22 — readability pass: weather evaluation and caching
+
+Pat approved the providers pass and asked for the next one. Continued the stated order: weather next
+-- `severity.py`, `window.py`, `forecast_service.py`, and their three test files.
+
+Same standard, same verification discipline (baseline test run, structural AST comparison per file,
+the link-resolution script). Google-style docstrings on every public function; `WindowResult` and
+`_Slot` gained field/attribute documentation matching the `Checkpoint`/`TripPlan` precedent. Left the
+four one-line unit-converter helpers in `severity.py` (`_mph_to_kmh`, `_mi_to_m`, `_in_to_mm`,
+`_f_to_c`) and the two boolean comparators (`_at_least`, `_below`) undocumented on purpose -- their
+names and signatures already say everything a docstring would, and adding "Convert X to Y" to each
+would be close to the exact restatement the field guide's K3 complaint (discussed with Pat two turns
+ago) warns against. Removed one stale "chunk 4" reference from `forecast_service.py`'s module docstring.
+
+Two extended-history comments moved into two new `CODE_NOTES.md` sections ("Weather window
+evaluation," "Forecast caching"), with short in-code pointers left behind: (1) `window.py`'s
+`data_quality`-anchor bug (data quality flipping from INTERPOLATED to NATIVE_15 just from real time
+passing, no new fetch) -- the inline comment and the regression test's comment both used to narrate
+the whole audit-finding story; now state the current fact in 2-3 lines plus a link. (2)
+`test_a_naive_eta_is_treated_as_utc_not_silently_unmatched`'s comment, which had the full
+naive-vs-aware-datetime-equality story inline -- condensed the same way, with a link into
+`CODE_NOTES.md#why-a-naive-eta-is-normalized-instead-of-rejected`. Added
+`<a id="data-quality-anchor">` and `<a id="naive-eta-bug">` anchors to `NOTES.md` at the exact
+original chunk 14a/14g passages.
+
+Wrote both new `CODE_NOTES.md` section headers to exactly match the anchors already referenced from
+the code this time, rather than fixing a mismatch after the fact the way the providers pass needed to
+-- ran the same link-checker script before calling this done anyway, since "I was careful" isn't the
+same standard as "I checked," and it's cheap to just check.
+
+Validation: 29 weather-module tests passed before editing and after; all 123 backend tests passed
+afterward. AST structural comparison confirmed all three source files unchanged in computation --
+clean on the first run, no function renames or cross-scope name reuse to produce a false positive this
+time. Live-reverified against the rebuilt api container with a real near-future departure timestamp
+(learned from the providers pass: a hardcoded past timestamp there briefly looked like a regression
+until traced to real wall-clock time having advanced past it, not a bug) -- `unknown_checkpoints: 0`,
+`data_quality: "NATIVE_15"` on every checkpoint, matching expectations exactly.
+
+**Advisor caught one more thing worth naming**: `window.py` and `forecast_service.py`'s module
+docstrings each got a generic top-level `Background: CODE_NOTES.md#<topic>` pointer, but those H2
+sections just restate what the module docstring already says -- the links that actually earn their
+place are the precise H3 subsection links already sitting on the exact lines they explain (the
+`data_quality` anchor, the naive-ETA normalization). A link's resolving correctly (which the checker
+script confirms) isn't the same question as whether it's useful -- AGENTS.md's own rule is "reading an
+external note should be optional," which a pointer to a section that adds nothing doesn't serve.
+Removed both generic module-level pointers; kept the two precise ones.
+
+API/database modules and the frontend remain for later passes.
+
+## 2026-09-22 (cont'd) — readability pass: core plumbing and trip planning endpoint
+
+Pat gave a blanket go-ahead to continue. This chunk (11 source files, ~800 lines, plus 5 test files)
+was bigger than "providers" or "weather," so split it into two sub-passes the same way Codex split
+Tobler from the planning pipeline: core plumbing + the trip-planning endpoint first, auth/trails/
+geocode next. This entry covers the first half.
+
+`main.py`, `core/config.py`, `core/security.py`, `db/models.py`, `db/session.py`, `api/schemas.py`,
+`api/deps.py`, `api/health.py`, `api/trips.py`, and `test_health.py`/`test_trips_api.py`. `db/models.py`
+already had solid class docstrings from when it was first written -- left mostly as-is, just normalized
+one stray em-dash. Everything else gained Google-style docstrings on public functions and Pydantic
+model classes.
+
+For the response schemas that directly mirror an already-documented domain type
+(`CheckpointWeatherOut`/`window.WindowResult`, `CheckpointOut`/`PlannedCheckpoint`,
+`TripSummaryOut`/`TripPlan`), gave each a one-line "mirrors X, see that class for field meanings"
+docstring rather than re-explaining every field a second time -- re-documenting the same fields in two
+places is a real staleness risk (one gets updated, the other doesn't, and nothing catches it), not
+just wasted effort.
+
+Two comments condensed with links back to the naive-ETA `CODE_NOTES.md` section added during the
+weather pass (`schemas.py`'s `_assume_utc_if_naive` validator, `test_trips_api.py`'s corresponding
+test) -- same underlying bug, already fully documented at the window.py layer, no need for a second
+copy of the story at the schema layer. `schemas.py`'s `Point` range-validation comment and its test's
+comment were tightened in place rather than extracted -- real but short (4 lines), doesn't meet
+AGENTS.md's own "extended" bar for moving to `CODE_NOTES.md`.
+
+Validation: 12 tests (health + trips) passed before and after; all 123 backend tests passed afterward;
+AST structural comparison clean on all 9 source files (no renames this pass, so no false positives to
+chase down); link-checker script clean; live-reverified both `/health` and `/trips/plan` against the
+rebuilt api container with a real near-future timestamp.
+
+Auth, trails, and geocode endpoints are the second half of this chunk, next.
+
+## 2026-09-22 (cont'd) — readability pass: auth, trails, and geocode endpoints
+
+Second half of "API/database modules": `api/auth_schemas.py`, `api/auth.py`, `api/geocode.py`,
+`api/trails.py`, and `test_auth_api.py`/`test_geocode_api.py`/`test_trails_api.py`.
+
+Two duplicated extended-history comments condensed into two new `CODE_NOTES.md` sections. (1) The
+`TestClient` https:// base_url workaround (httpx's cookie jar never resends a Secure cookie over the
+default http://testserver host) was explained in full in `test_auth_api.py`'s fixture, then referenced
+informally ("see that file's fixture comment") from `test_trails_api.py`'s identical fixture -- both
+now link to one canonical `CODE_NOTES.md#why-the-auth-test-client-uses-an-https-base-url` explanation
+instead. (2) The composite-primary-key `db.get()` verification story (advisor's perturbation-test
+catch from chunk 13 -- confirmed the dict-form lookup for `TrailFavorite`'s composite PK is genuinely
+load-bearing, not coincidentally passing) existed only in `NOTES.md`, never linked from the code that
+does it -- added both the `CODE_NOTES.md` section and, for the first time this pass, a new *inbound*
+link from `trails.py`'s `favorite_trail` itself, not just a condensed existing comment.
+
+Response/request schemas got the same "mirrors X" treatment as the trip-planning schemas: `UserOut`,
+`TrailOut`, `PlaceOut` are thin enough that Google-style Args/Returns would just restate their fields
+a second time.
+
+Validation: 37 tests (auth + geocode + trails) passed before and after; all 123 backend tests passed
+afterward; AST structural comparison clean on all 4 source files; link-checker script clean. Live-
+verified more thoroughly than any pass so far, since this is the security-sensitive half of the app:
+rebuilt the api container, confirmed `/geocode` and `/trails` against the real server, then ran a full
+real auth cycle end to end (register -> CSRF-protected rating -> `/auth/me` -> logout, all against the
+live dev database, not mocked) and got a real 5-star rating written and a real 204 logout. Cleaned up
+afterward -- deleted the test user and its rating directly via `psql` (`trail_ratings`, `trail_favorites`,
+`users`), then re-checked `/trails` to confirm Blue Lakes' `average_rating` reverted to `None`/0 rather
+than leaving polluted data in the dev database, matching the same discipline chunk 9a used the first
+time this project registered a real test account against a live server.
+
+This closes out "API/database modules." The frontend is the last item in the original queue.

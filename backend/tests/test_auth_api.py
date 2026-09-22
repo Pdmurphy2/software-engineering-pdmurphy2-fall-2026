@@ -9,15 +9,10 @@ from app.main import app
 
 @pytest.fixture
 def client(db_session):
-    # same rollback-based isolation as test_trips_api.py's client fixture.
-    # base_url is https:// here specifically (unlike that fixture) --
-    # TestClient's default http://testserver host means httpx's cookie jar
-    # never resends a Secure cookie (real browsers/curl special-case
-    # "localhost" as a trustworthy origin for this; httpx doesn't), which
-    # would make every auth test past the first request see no session at
-    # all. Confirmed this is a test-harness artifact, not a real bug, by
-    # checking curl against the actual running server first -- it resends
-    # the cookie correctly over plain http://localhost.
+    # Same rollback-based isolation as test_trips_api.py's client fixture,
+    # but with an https:// base_url -- otherwise the Secure session cookie
+    # never round-trips through httpx's cookie jar. Background:
+    # CODE_NOTES.md#why-the-auth-test-client-uses-an-https-base-url.
     app.dependency_overrides[get_db] = lambda: db_session
     yield TestClient(app, base_url="https://testserver")
     app.dependency_overrides.clear()

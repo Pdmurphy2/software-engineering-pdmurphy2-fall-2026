@@ -88,11 +88,8 @@ def test_fr54_gives_up_after_max_retries(monkeypatch):
 
 
 def test_forecast_days_requests_8_not_7(monkeypatch):
-    # Open-Meteo anchors forecast_days to today's midnight, not to the
-    # request's timestamp (confirmed live against the real API -- see
-    # NOTES.md), so 7 falls short of a genuine 7 days from "now" for any
-    # request made after midnight. Pin the requested value so this doesn't
-    # silently regress back to 7.
+    # Pin the requested value so it can't silently regress back to 7.
+    # Background: CODE_NOTES.md#forecast-coverage-window.
     fixture = _load_fixture("open_meteo_single.json")
     captured = {}
 

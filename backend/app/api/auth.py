@@ -16,12 +16,17 @@ from app.db.session import get_db
 router = APIRouter()
 
 # 7 days in seconds, matching security.py's token lifetime -- the cookie
-# shouldn't outlive the token it carries
+# shouldn't outlive the token it carries.
 _SESSION_COOKIE_MAX_AGE = 7 * 24 * 60 * 60
 
 
 @router.post("/auth/register", response_model=UserOut, status_code=201)
 def register(request: RegisterRequest, response: Response, db: Session = Depends(get_db)) -> UserOut:
+    """Create an account and immediately sign the caller in.
+
+    Raises:
+        HTTPException: 409 if the email is already registered.
+    """
     existing = db.scalar(select(User).where(User.email == request.email))
     if existing is not None:
         raise HTTPException(
@@ -35,19 +40,24 @@ def register(request: RegisterRequest, response: Response, db: Session = Depends
         created_at=datetime.now(timezone.utc),
     )
     db.add(user)
-    db.flush()  # need user.id assigned before the token can be minted
+    db.flush()  # Need user.id assigned before the token can be minted.
 
-    # registering logs you in immediately -- one less step for the demo,
-    # and there's no separate "verify your account" flow in this project
+    # Registering logs you in immediately -- one less step for the demo,
+    # and there's no separate "verify your account" flow in this project.
     _start_session(response, user.id)
     return UserOut(id=user.id, email=user.email)
 
 
 @router.post("/auth/login", response_model=UserOut)
 def login(request: LoginRequest, response: Response, db: Session = Depends(get_db)) -> UserOut:
+    """Sign in with email and password.
+
+    Raises:
+        HTTPException: 401 for either an unknown email or a wrong
+            password -- the same error either way, so a failed attempt
+            doesn't reveal which emails have accounts.
+    """
     user = db.scalar(select(User).where(User.email == request.email))
-    # same error for "no such user" and "wrong password" -- don't reveal
-    # which one it was (avoids leaking which emails have accounts)
     if user is None or not verify_password(request.password, user.password_hash):
         raise HTTPException(
             status_code=401,
@@ -64,29 +74,34 @@ def logout(
     user: User = Depends(get_current_user),  # noqa: ARG001 -- presence is the check, not the value
     _csrf: None = Depends(require_csrf),
 ) -> None:
-    # requires an actual session (can't log out of nothing) plus a matching
-    # CSRF header -- design.md §10's full model (SameSite *and* a CSRF
-    # token), not just the cookie attribute alone. This is also the first
-    # real protected+CSRF-checked mutating route, so require_csrf finally
-    # has something to guard.
+    """Sign out by clearing the session and CSRF cookies.
+
+    Requires an actual session (can't log out of nothing) plus a matching
+    CSRF header -- design §10's full model (SameSite *and* a CSRF token),
+    not just the cookie attribute alone.
+    """
     response.delete_cookie("session", httponly=True, secure=True, samesite="lax")
     response.delete_cookie("csrf_token", secure=True, samesite="lax")
 
 
 @router.get("/auth/me", response_model=UserOut)
 def me(user: User = Depends(get_current_user)) -> UserOut:
-    # lets the frontend ask "is there already a valid session?" on page
-    # load -- the JWT itself lives in an HttpOnly cookie, so client JS has
-    # no other way to know
+    """Report the current session's user, if any.
+
+    Lets the frontend ask "is there already a valid session?" on page
+    load -- the JWT itself lives in an HttpOnly cookie, so client JS has
+    no other way to know.
+    """
     return UserOut(id=user.id, email=user.email)
 
 
 def _start_session(response: Response, user_id: uuid.UUID) -> None:
+    """Set the session and CSRF cookies for a newly authenticated user."""
     token = create_session_token(user_id)
-    # httponly: JS can't read it (XSS can't steal the session); secure:
+    # httponly: JS can't read it (XSS can't steal the session). secure:
     # HTTPS only (browsers also treat localhost as a secure context, so
-    # this still works for local dev over plain http); samesite=lax: not
-    # sent on cross-site requests -- the first layer of CSRF defense
+    # this still works for local dev over plain http). samesite=lax: not
+    # sent on cross-site requests -- the first layer of CSRF defense.
     response.set_cookie(
         "session", token, max_age=_SESSION_COOKIE_MAX_AGE, httponly=True, secure=True, samesite="lax"
     )
@@ -95,7 +110,7 @@ def _start_session(response: Response, user_id: uuid.UUID) -> None:
     # back as a header; that's the whole double-submit mechanism (see
     # deps.py::require_csrf). A cross-site attacker still can't read it:
     # that's the browser's same-origin policy on document.cookie, a
-    # separate protection from HttpOnly
+    # separate protection from HttpOnly.
     csrf_token = create_csrf_token()
     response.set_cookie(
         "csrf_token", csrf_token, max_age=_SESSION_COOKIE_MAX_AGE, httponly=False, secure=True, samesite="lax"

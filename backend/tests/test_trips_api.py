@@ -110,10 +110,9 @@ def test_route_too_long_returns_400(monkeypatch, client):
 
 
 def test_out_of_range_latitude_is_rejected(client):
-    # found via external audit: an unconstrained lat/lon let the
-    # frontend's Number("") == 0 bug (a cleared field silently becoming a
-    # real point at 0,0) through as "valid" -- now rejected at the
-    # boundary regardless of what produced the bad value
+    # Range validation catches this regardless of what produced the bad
+    # value -- e.g. the frontend's Number("") bug turning a cleared field
+    # into a real point at (0, 0).
     bad_request = _plan_request()
     bad_request["origin"] = {"lat": 200.0, "lon": -107.0}
 
@@ -141,12 +140,9 @@ def test_invalid_mode_is_rejected_before_touching_any_provider(client):
 
 
 def test_departure_at_without_a_timezone_offset_is_assumed_utc(monkeypatch, client):
-    # found via external audit, reproduced directly: datetime equality
-    # never raises for naive-vs-aware, it just always returns False -- a
-    # naive departure_at would make window.evaluate's forecast.times.index
-    # lookup miss every slot, silently turning a real "Dangerous" forecast
-    # into "Unknown" with no error at all. Same mocked forecast, same
-    # clock time, only the presence of the "+00:00" offset differs.
+    # Same mocked forecast, same clock time -- only the presence of the
+    # "+00:00" offset differs. Background:
+    # CODE_NOTES.md#why-a-naive-eta-is-normalized-instead-of-rejected.
     monkeypatch.setattr(trip_planner.ors, "get_route", lambda **kwargs: long_hiking_route())
     monkeypatch.setattr(
         forecast_service.open_meteo,

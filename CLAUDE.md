@@ -430,6 +430,69 @@ a repeat request was confirmed served from the database cache (see NOTES.md for 
   changes are limited to the intended internal renames. Providers, weather, API/database modules,
   and frontend readability remain for later passes.
 
+- Readability pass: provider adapters. Codex's usage ran out after Pat had Claude independently audit
+  its first two readability chunks (AST-diffed every file, checked every `CODE_NOTES.md`/`NOTES.md`
+  link resolves, re-ran the full suite — all held up). Pat then asked Claude to continue the same
+  work, starting where the prior entry's own "remain for later passes" list said to: `retry.py`,
+  `ors.py`, `open_meteo.py`, and their three test files. Same standard, same verification — Google-
+  style docstrings, dataclass/class field documentation, stale "chunk N" references removed. Two
+  extended-history comments (the `ConnectError`/`TimeoutException` retry bug, and `_FORECAST_DAYS`'
+  three-round investigation history) moved into a new "Provider adapters" section in `CODE_NOTES.md`,
+  with short in-code pointers left behind and new anchors added to `NOTES.md` at the exact original
+  passages. **Caught a real mistake in this pass before calling it done**: the new `CODE_NOTES.md`
+  headers didn't actually match the short anchor names referenced from the code — wrote a small
+  script to check every link against real header slugs and `<a id>` tags (the same method just used
+  auditing Codex) rather than eyeball it, caught the mismatch, fixed the headers. 18 provider tests
+  passed before and after; 123 backend tests passed afterward; AST structural comparison confirmed no
+  source files changed in computation. Weather, API/database modules, and frontend readability remain.
+
+- Readability pass: weather evaluation and caching. Continued the stated order: `severity.py`,
+  `window.py`, `forecast_service.py`, and their three test files. Same standard and verification
+  discipline. `WindowResult`/`_Slot` gained field documentation; the four one-line unit-converter
+  helpers in `severity.py` were deliberately left undocumented — their names/signatures already say
+  everything, and a "Convert X to Y" docstring would be close to the field-guide's own K3 complaint
+  (dense per-function doc-comments that restate the signature) discussed with Pat this session. Two
+  extended-history comments (the `data_quality` fetch-time-vs-evaluation-time anchor bug, and the
+  naive-ETA datetime-equality bug) moved into two new `CODE_NOTES.md` sections, with `NOTES.md`
+  anchors at the exact original passages. Wrote the new section headers to already match their
+  referenced anchors this time, then ran the link-checker script anyway rather than trust that care
+  alone was enough. 29 weather tests passed before and after; 123 backend tests passed afterward; AST
+  structural comparison clean on the first run (no renames to trip false positives this time).
+  Live-reverified against the rebuilt api container with a real near-future timestamp — learned from
+  the providers pass, where a stale hardcoded date briefly looked like a regression. **Advisor caught
+  one more thing**: two module docstrings had a generic `Background: CODE_NOTES.md#<topic>` pointer to
+  an H2 section that just restated the docstring itself — a link resolving correctly isn't the same as
+  it being useful. Removed both; kept the two precise H3-level links that actually explain something.
+  API/database modules and the frontend remain.
+
+- Readability pass: core plumbing and trip planning endpoint (first half of "API/database modules").
+  This chunk was bigger than providers or weather (~800 lines across 11 files), so split into two
+  sub-passes: `main.py`, `core/config.py`, `core/security.py`, `db/models.py`, `db/session.py`,
+  `api/schemas.py`, `api/deps.py`, `api/health.py`, `api/trips.py` first; auth/trails/geocode next.
+  Response schemas that mirror an already-documented domain type (`CheckpointWeatherOut`/
+  `WindowResult`, etc.) got a one-line "mirrors X" docstring instead of re-explaining every field a
+  second time — avoids two copies of the same documentation silently drifting apart. Two comments
+  linked back to the naive-ETA `CODE_NOTES.md` section from the weather pass instead of restating that
+  story a third time. 12 tests (health + trips) passed before and after; 123 backend tests passed
+  afterward; AST-clean on all 9 files; live-reverified `/health` and `/trips/plan`. Auth, trails, and
+  geocode are the second half, next.
+
+- Readability pass: auth, trails, and geocode endpoints (second half of "API/database modules," now
+  closing it out). `api/auth_schemas.py`, `api/auth.py`, `api/geocode.py`, `api/trails.py`, and their
+  three test files. Two duplicated test-harness comments (the `TestClient` https:// base_url
+  workaround, explained in full in one file and only referenced from the other) condensed into one
+  shared `CODE_NOTES.md` explanation. The composite-primary-key `db.get()` verification story
+  (advisor's chunk-13 perturbation-test catch) existed only in `NOTES.md` with no link from the code —
+  added both the `CODE_NOTES.md` section and a new inbound link from `trails.py::favorite_trail`
+  itself. Response schemas (`UserOut`, `TrailOut`, `PlaceOut`) got one-line docstrings rather than
+  restating their already-self-explanatory fields. 37 tests passed before and after; 123 backend tests
+  passed afterward; AST-clean; links verified. Live-verified more thoroughly than any pass so far,
+  since this is the security-sensitive half: ran a full real auth cycle against the live server
+  (register → CSRF-protected rating → `/auth/me` → logout), then cleaned up the test user/rating
+  directly via `psql` afterward so the dev database wasn't left with polluted data.
+
+**"API/database modules" is now fully done.** The frontend is the last item in the original queue.
+
 Not built: the stretch items (NWS alerts/fallback, elevation profile, refresh — cut first if the week
 runs short, requirements.md §1.4a). Register/login/logout (FR-38) is now built (chunk 9a); saved
 trips, preferences, account deletion, notifications, admin panel, rate limiting (NFR-11), and a worker
@@ -491,14 +554,18 @@ The `-m` form adds the working directory to Python's import path; without it, `f
 inside `alembic/env.py` and the test files fail with `ModuleNotFoundError: No module named 'app'`.
 Hit this for real building chunk 1 — see `NOTES.md`.
 
-Try the real endpoint once the stack is up:
+Try the real endpoint once the stack is up. `departure_at` must be a real near-future UTC timestamp —
+Open-Meteo's forecast coverage doesn't reach into the past, so a stale hardcoded date here returns
+every checkpoint as Unknown (not a bug, just an expired example; see
+`CODE_NOTES.md#forecast-coverage-window`). Swap in tomorrow's date, or generate one:
+`date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ`.
 
 ```sh
 curl -X POST http://localhost:8000/api/v1/trips/plan \
   -H "Content-Type: application/json" \
-  -d '{"mode":"hiking","origin":{"lat":38.483141,"lon":-107.882607},
-       "destination":{"lat":38.464696,"lon":-107.879},
-       "departure_at":"2026-09-21T14:00:00Z","options":{"pace":"average"}}'
+  -d "{\"mode\":\"hiking\",\"origin\":{\"lat\":38.483141,\"lon\":-107.882607},
+       \"destination\":{\"lat\":38.464696,\"lon\":-107.879},
+       \"departure_at\":\"$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)\",\"options\":{\"pace\":\"average\"}}"
 ```
 
 or open `http://localhost:8000/docs` for the interactive OpenAPI UI.

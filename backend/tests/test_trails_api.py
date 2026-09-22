@@ -9,10 +9,9 @@ from app.main import app
 
 @pytest.fixture
 def client(db_session):
-    # https:// base_url for the same reason as test_auth_api.py -- rating/
-    # favoriting need a real session, which needs the Secure cookie to
-    # actually round-trip through httpx's cookie jar (see that file's
-    # fixture comment for the full explanation)
+    # https:// base_url for the same reason as test_auth_api.py -- rating
+    # and favoriting need a real session, which needs the Secure cookie to
+    # round-trip. Background: CODE_NOTES.md#why-the-auth-test-client-uses-an-https-base-url.
     app.dependency_overrides[get_db] = lambda: db_session
     yield TestClient(app, base_url="https://testserver")
     app.dependency_overrides.clear()

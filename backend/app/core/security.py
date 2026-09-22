@@ -10,19 +10,20 @@ from argon2.exceptions import VerifyMismatchError
 
 from app.core.config import settings
 
-# a single hasher instance is fine to reuse across requests -- it's
-# stateless, just holds the (default, already-strong) Argon2id parameters
+# A single hasher instance is fine to reuse across requests -- it's
+# stateless, just holds the (default, already-strong) Argon2id parameters.
 _hasher = PasswordHasher()
 
-# design.md §10: 7-day session expiry
-_SESSION_LIFETIME = timedelta(days=7)
+_SESSION_LIFETIME = timedelta(days=7)  # design §10.
 
 
 def hash_password(password: str) -> str:
+    """Hash a plaintext password with Argon2id."""
     return _hasher.hash(password)
 
 
 def verify_password(password: str, password_hash: str) -> bool:
+    """Check a plaintext password against a stored Argon2id hash."""
     try:
         return _hasher.verify(password_hash, password)
     except VerifyMismatchError:
@@ -30,8 +31,9 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 
 def create_session_token(user_id: uuid.UUID) -> str:
+    """Create a signed, 7-day session JWT for the given user."""
     # "sub" (subject) is the JWT-standard claim name for whose token this
-    # is; "exp" is checked automatically by jwt.decode below
+    # is; "exp" is checked automatically by jwt.decode below.
     payload = {
         "sub": str(user_id),
         "exp": datetime.now(timezone.utc) + _SESSION_LIFETIME,
@@ -40,9 +42,12 @@ def create_session_token(user_id: uuid.UUID) -> str:
 
 
 def decode_session_token(token: str) -> uuid.UUID | None:
-    # any decode failure (bad signature, expired, malformed) just means
-    # "not logged in" to the caller -- not worth distinguishing yet since
-    # there's no route that needs to explain *why* auth failed
+    """Decode a session JWT, or None if it's missing, expired, or invalid.
+
+    Every decode failure (bad signature, expired, malformed) is treated
+    the same -- "not logged in" -- since no route needs to explain *why*
+    authentication failed.
+    """
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
         return uuid.UUID(payload["sub"])
@@ -51,8 +56,11 @@ def decode_session_token(token: str) -> uuid.UUID | None:
 
 
 def create_csrf_token() -> str:
-    # double-submit cookie pattern (design.md §10): not tied to the session
-    # token at all, just a random value the frontend echoes back as a
-    # header -- a cross-site attacker can trigger a request that carries
-    # the cookie, but can't read it to also set a matching header
+    """Generate a random CSRF token for the double-submit cookie pattern (design §10).
+
+    Not tied to the session token at all -- just a random value the
+    frontend echoes back as a header. A cross-site attacker can trigger a
+    request that carries the cookie automatically, but can't read it to
+    also set a matching header.
+    """
     return secrets.token_urlsafe(32)

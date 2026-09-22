@@ -1,4 +1,4 @@
-"""SQLAlchemy models — the DB schema as it exists right now. Alembic
+"""SQLAlchemy models -- the DB schema as it exists right now. Alembic
 migrations (alembic/versions/) track how it got here; this file is just
 what it currently looks like.
 """

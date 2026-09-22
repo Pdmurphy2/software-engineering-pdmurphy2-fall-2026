@@ -9,10 +9,167 @@ architectural choices. This reference links to those records instead of repeatin
 
 Topics:
 
+- [Provider adapters](#provider-adapters)
+- [Weather window evaluation](#weather-window-evaluation)
+- [Forecast caching](#forecast-caching)
+- [Auth and sessions](#auth-and-sessions)
+- [Trail catalog](#trail-catalog)
 - [Hiking slope windows](#hiking-slope-windows)
 - [Driving durations and distances](#driving-durations-and-distances)
 - [Checkpoint placement](#checkpoint-placement)
 - [Trip planning order](#trip-planning-order)
+
+## Provider adapters
+
+Implementation: [retry.py](backend/app/providers/retry.py), [ors.py](backend/app/providers/ors.py),
+[open_meteo.py](backend/app/providers/open_meteo.py). Regression tests:
+[test_retry.py](backend/tests/test_retry.py), [test_ors_provider.py](backend/tests/test_ors_provider.py),
+[test_open_meteo_provider.py](backend/tests/test_open_meteo_provider.py).
+
+### Provider retry scope
+
+`request_with_retry` retries on `httpx.RequestError`, the common parent of every transport-level
+failure. An earlier version caught only `httpx.TimeoutException`. `httpx.ConnectError` (DNS failure,
+connection refused, network unreachable) is a *sibling* of `TimeoutException` under `RequestError`,
+not a subclass of it, so a real connection failure skipped retry entirely and propagated as an
+unhandled exception instead of this module's own `ProviderError`. Confirmed directly with
+`issubclass(httpx.ConnectError, httpx.TimeoutException)` returning `False` before changing anything.
+
+`test_connect_error_is_retried_then_succeeds` and `test_connect_error_gives_up_after_max_retries`
+guard the fix; `test_timeout_exception_still_retries_then_succeeds` and
+`test_a_retryable_status_code_still_retries_then_succeeds` confirm the already-working paths weren't
+broken by broadening the except clause. No dedicated test file existed for `retry.py` itself before
+this -- only indirect coverage through its two callers, and only for the status-code path, never the
+exception path. See [the investigation](NOTES.md#provider-retry-connect-error) for the original trace.
+
+### Forecast coverage window
+
+Open-Meteo's `forecast_days` parameter anchors its coverage window to *today's midnight*, not to the
+request's timestamp. Requesting 7 days late in the day therefore falls short of a genuine 7 days from
+the moment of the request; 8 closes most of that gap.
+
+Even 8 is not a full fix. Coverage ends at the fetch day plus 7, 23:45 -- a departure right at the
+7-day boundary still needs its own trip duration (up to FR-7's 12-hour driving cap) and the ±15-minute
+evaluation window past that. A fetch made after roughly 11:30 that day, paired with a near-maximal-
+length trip departing 7 days later, can leave up to about 12 hours of the trip's tail outside coverage.
+A still-within-TTL cached fetch (`forecast_service._CACHE_TTL` is 60 minutes) from late the previous
+day can add close to another full day on top of that.
+
+This residual gap is accepted, not chased further with a larger `forecast_days` or a cache-
+invalidation rule: NFR-4's graceful degradation already reports the uncovered tail as Unknown
+checkpoints rather than a crash or wrong data, and closing every fetch-time/duration/cache-age
+combination would mean requesting well past 7 extra days for a case that's already handled safely.
+`test_forecast_days_requests_8_not_7` pins the current value so it can't silently regress. See
+[the coverage investigation](NOTES.md#forecast-days-coverage) for the original live measurements.
+
+## Weather window evaluation
+
+Implementation: [severity.py](backend/app/weather/severity.py),
+[window.py](backend/app/weather/window.py). Regression tests:
+[test_severity.py](backend/tests/test_severity.py), [test_window.py](backend/tests/test_window.py).
+Specification: [design §4.5](docs/design.md#45-weather-window-evaluation),
+[design §5](docs/design.md#5-severity-model).
+
+`severity.score(slot, mode)` scores one forecast slot as the max of every matching rule --
+weather code, wind gust, precipitation rate, visibility, and a two-sided temperature band -- not
+just the first or highest-priority one. Thresholds stay in design.md's original imperial units,
+converted once at import time, so a number in the code is still checkable against the spec table
+directly. `window.evaluate(eta, forecast, mode)` rounds the ETA to the nearest 15-minute mark
+(ADR-006), scores the slot at that mark plus the ones 15 minutes before and after, and keeps the
+worst (tie-broken by precipitation rate, then wind gust).
+
+### Why data_quality is anchored to fetch time, not evaluation time
+
+`data_quality` is `NATIVE_15` when the worst slot is within Open-Meteo's ~48-hour native
+15-minute horizon, `INTERPOLATED` beyond it. An earlier version measured that horizon from
+`datetime.now(UTC)` -- the moment `evaluate()` happened to run -- rather than from
+`forecast.fetched_at`, when the data was actually retrieved. The same cached forecast,
+re-evaluated later with no new fetch, could silently flip from `INTERPOLATED` to `NATIVE_15`
+purely because real time had passed; waiting doesn't improve the resolution of data already
+sitting in the cache. `test_data_quality_is_anchored_to_when_the_data_was_fetched_not_to_evaluation_time`
+reproduces it directly: a forecast fetched an hour ago, for a slot just past the horizon from
+that fetch but still within it from now, must stay `INTERPOLATED`. See
+[the investigation](NOTES.md#data-quality-anchor) for the original trace.
+
+### Why a naive ETA is normalized instead of rejected
+
+Python's `datetime` equality never raises for a naive-vs-aware comparison -- it just always
+returns `False`. `_slot_at`'s `forecast.times.index(target)` relies on that equality, and
+`forecast.times` is always UTC-aware, so a naive `eta` used to make every lookup silently miss,
+with the whole checkpoint coming back Unknown and no error anywhere. Fixed at both the API
+boundary (`app/api/schemas.py` assumes UTC for a naive `departure_at`) and defensively here,
+since this function shouldn't depend on every caller having remembered to normalize first. See
+[the investigation](NOTES.md#naive-eta-bug) for the original reproduction.
+
+## Forecast caching
+
+Implementation: [forecast_service.py](backend/app/weather/forecast_service.py). Regression
+tests: [test_forecast_service.py](backend/tests/test_forecast_service.py). Specification:
+[design §4.4](docs/design.md#44-forecast-retrieval-and-caching).
+
+Checkpoint coordinates snap to a 0.02-degree (~2km) grid cell before any cache lookup or fetch,
+so nearby checkpoints share one cached row and one live request. A cache row is trusted only
+while unexpired (`expires_at`, a 60-minute TTL matching HRRR's own update cadence) -- an expired
+row is a cache miss, not a stale hit. `get_forecasts` doesn't commit the database session itself;
+the caller owns that boundary, but it does flush after writing, since the session has autoflush
+off and a later read in the same session (a repeated request, or this module's own cache-hit
+test) otherwise wouldn't see what was just written.
+
+A weather-provider failure degrades only the cells that needed a live fetch to Unknown (NFR-4)
+-- cells already served from cache are unaffected, since the outage never touches them.
+`forecast_fetched_at` on a cache hit is the row's own original fetch time, not the moment it was
+read back out of the cache (FR-28); `_deserialize` reads it from `row.fetched_at` specifically
+for this reason, checked by `test_fr28_a_cache_hit_reports_the_original_fetch_time_not_now`,
+whose own comment explains why a less careful version of this test would still pass even if that
+were wrong.
+
+## Auth and sessions
+
+Implementation: [security.py](backend/app/core/security.py), [auth.py](backend/app/api/auth.py),
+[auth_schemas.py](backend/app/api/auth_schemas.py), [deps.py](backend/app/api/deps.py). Regression
+tests: [test_auth_api.py](backend/tests/test_auth_api.py). Specification:
+[design §10](docs/design.md#10-security-and-privacy).
+
+Passwords are hashed with Argon2id (`security.hash_password`); sessions are a signed JWT (7-day
+expiry) carried in an HttpOnly, Secure, SameSite=Lax cookie -- readable by the server, invisible to
+JS, not sent cross-site. A second, non-HttpOnly `csrf_token` cookie implements the double-submit
+pattern (design §10): the frontend reads it itself and echoes it back as a header on every mutating
+request (`deps.require_csrf`), which a cross-site attacker's forged request carries automatically but
+can't read to also set.
+
+### Why the auth test client uses an https:// base URL
+
+`TestClient`'s default `http://testserver` host means httpx's cookie jar never resends a `Secure`
+cookie on a later request in the same test -- every request after the first would look signed-out,
+breaking any test that registers or logs in and then makes a second call. This is a test-harness
+artifact, not a real bug: confirmed directly against the actual running server that a Secure cookie
+round-trips fine over real `http://localhost:8000`, since curl and real browsers (unlike a bare
+cookie jar) specifically treat `localhost` as a trustworthy origin. Fixed by giving the auth and
+trails test clients `TestClient(app, base_url="https://testserver")` instead -- zero production code
+involved.
+
+## Trail catalog
+
+Implementation: [trails.py](backend/app/api/trails.py). Regression tests:
+[test_trails_api.py](backend/tests/test_trails_api.py). Specification:
+[design §6/§7.6](docs/design.md#6-data-model) ([ADR-021](docs/decisions.md)).
+
+A small, curated, DB-seeded catalog, not a live external search (ADR-021) -- `list_trails`'s search
+is a plain case-insensitive substring match on the name, which is enough at this scale. Average
+rating is computed on read (`AVG`/`COUNT` via SQL) rather than denormalized onto `Trail`; see
+`models.py`'s `TrailRating` docstring for why.
+
+### Why the composite-PK favorite/rating lookup is trustworthy
+
+`favorite_trail`/`rate_trail`/etc. look up an existing row with
+`db.get(TrailRating, {"trail_id": ..., "user_id": ...})` -- a dict for a composite primary key. A
+passing "no duplicate favorite" test can't by itself distinguish "the lookup genuinely works" from
+"the lookup silently does nothing and something else happens to prevent the duplicate." Verified by
+perturbation: temporarily skipped the existence check in `favorite_trail` and reran
+`test_favoriting_twice_does_not_duplicate`, which then failed with a real
+`psycopg.errors.UniqueViolation` -- confirming the dict-based composite-PK lookup, and the
+duplicate-prevention check built on it, are both genuinely load-bearing. See
+[the investigation](NOTES.md#composite-pk-lookup) for the original trace.
 
 ## Hiking slope windows
 

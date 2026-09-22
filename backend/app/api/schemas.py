@@ -7,21 +7,26 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class Point(BaseModel):
-    # found via external audit: an unconstrained float let an out-of-range
-    # or non-finite value (the frontend's Number("") == 0 bug fed one path
-    # to this; a malformed direct API call could feed others) through as a
-    # "valid" point instead of being rejected as the nonsense it is
+    """A latitude/longitude coordinate, range-checked to reject nonsense values."""
+
+    # Range constraints close a real gap: an unconstrained float let an
+    # out-of-range or non-finite value (e.g. the frontend's Number("")
+    # bug, or a malformed direct API call) through as a "valid" point.
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
     label: str | None = None
 
 
 class PlanOptions(BaseModel):
+    """Optional trip settings. pace applies only to hiking's travel-time model."""
+
     pace: Literal["slow", "average", "fast"] = "average"
     out_and_back: bool = False
 
 
 class PlanRequest(BaseModel):
+    """POST /trips/plan's request body -- mirrors trip_planner.plan()'s parameters."""
+
     mode: Literal["driving", "hiking"]
     origin: Point
     destination: Point
@@ -31,39 +36,42 @@ class PlanRequest(BaseModel):
     @field_validator("departure_at")
     @classmethod
     def _assume_utc_if_naive(cls, value: datetime) -> datetime:
-        # a timestamp with no "Z"/offset (easy to send by hand via /docs,
-        # or from a client that isn't careful) would otherwise silently
-        # never match any forecast slot downstream -- datetime equality
-        # doesn't raise for naive-vs-aware, it just always returns False
-        # -- so every checkpoint would come back Unknown with no error at
-        # all. The system is UTC internally throughout (NFR-18), so assume
-        # UTC here rather than reject: correct for the common "forgot the
-        # Z" case, not just loud about it.
+        """Treat a timestamp with no "Z"/offset as UTC instead of rejecting it.
+
+        The system is UTC internally throughout (NFR-18); this corrects
+        the common "forgot the Z" case rather than just being loud about
+        it. Background:
+        CODE_NOTES.md#why-a-naive-eta-is-normalized-instead-of-rejected.
+        """
         if value.tzinfo is None:
             return value.replace(tzinfo=timezone.utc)
         return value
 
 
 class RouteOut(BaseModel):
-    # GeoJSON LineString shape (design.md §7.1's example response) --
-    # coordinates are [lon, lat], GeoJSON's order, not [lat, lon]
+    """A GeoJSON LineString (design §7.1) -- coordinates are [lon, lat], GeoJSON's order."""
+
     type: Literal["LineString"] = "LineString"
     coordinates: list[list[float]]
 
 
 class CheckpointWeatherOut(BaseModel):
-    severity: int | None  # None = Unknown (FR-56)
+    """Mirrors app.weather.window.WindowResult -- see that class for field meanings."""
+
+    severity: int | None  # None = Unknown (FR-56).
     weather_code: int | None
     worst_slot_at: datetime | None
     temperature_c: float | None
     precip_rate_mm_h: float | None
     wind_gust_kmh: float | None
     partial_data: bool
-    data_quality: str  # FR-25: NATIVE_15 | INTERPOLATED | UNAVAILABLE
-    forecast_fetched_at: datetime | None  # FR-28
+    data_quality: str  # FR-25: NATIVE_15 | INTERPOLATED | UNAVAILABLE.
+    forecast_fetched_at: datetime | None  # FR-28.
 
 
 class CheckpointOut(BaseModel):
+    """Mirrors app.planning.trip_planner.PlannedCheckpoint -- see that class for field meanings."""
+
     seq: int
     lat: float
     lon: float
@@ -74,6 +82,8 @@ class CheckpointOut(BaseModel):
 
 
 class TripSummaryOut(BaseModel):
+    """Trip-level totals, mirroring the relevant fields of app.planning.trip_planner.TripPlan."""
+
     distance_m: float
     duration_s: float
     departure_at: datetime
@@ -84,6 +94,8 @@ class TripSummaryOut(BaseModel):
 
 
 class PlanResponse(BaseModel):
+    """POST /trips/plan's response body (design §7.1)."""
+
     mode: str
     summary: TripSummaryOut
     route: RouteOut
@@ -91,9 +103,13 @@ class PlanResponse(BaseModel):
 
 
 class ErrorDetail(BaseModel):
+    """A machine-readable error code plus a human-readable message (design §7.5)."""
+
     code: str
     message: str
 
 
 class ErrorResponse(BaseModel):
+    """The error response shape every endpoint uses (design §7.5)."""
+
     error: ErrorDetail

@@ -48,8 +48,7 @@ def test_fr54_retries_transient_errors_then_succeeds(monkeypatch):
     fixture = _load_fixture("ors_hiking_route.json")
     responses = iter([httpx.Response(503), httpx.Response(503), httpx.Response(200, json=fixture)])
     monkeypatch.setattr(ors.httpx, "post", lambda *a, **k: next(responses))
-    # the sleep call lives in app.providers.retry now (shared with Open-Meteo,
-    # chunk 5), not in ors.py itself — patch where it's actually used
+    # retry.py owns the sleep call now (shared with Open-Meteo) -- patch where it's actually used.
     monkeypatch.setattr("app.providers.retry.time.sleep", lambda seconds: None)
 
     route = ors.get_route(origin=(-107.882607, 38.483141), destination=(-107.879, 38.464696), mode="hiking")

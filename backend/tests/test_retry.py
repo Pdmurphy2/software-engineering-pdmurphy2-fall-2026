@@ -5,12 +5,9 @@ from app.providers.retry import ProviderError, request_with_retry
 
 
 def test_connect_error_is_retried_then_succeeds(monkeypatch):
-    # found via external audit: the retry loop only caught
-    # httpx.TimeoutException, a *sibling* of httpx.ConnectError under
-    # httpx.RequestError, not a parent -- so a real connection failure
-    # (DNS, refused, network unreachable) skipped retry entirely and
-    # propagated as an unhandled exception instead of the documented
-    # ProviderError/502.
+    # ConnectError is a sibling of TimeoutException under RequestError, not
+    # a subclass -- a connection failure must be retried too, not just a
+    # timeout. Background: CODE_NOTES.md#provider-retry-scope.
     monkeypatch.setattr("app.providers.retry.time.sleep", lambda seconds: None)
     attempts = iter([httpx.ConnectError("connection refused"), httpx.ConnectError("connection refused")])
 

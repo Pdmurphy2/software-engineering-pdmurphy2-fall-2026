@@ -6,13 +6,15 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class RegisterRequest(BaseModel):
+    """POST /auth/register's request body."""
+
     email: EmailStr
-    # unconstrained str would let "" hash and store successfully -- 8 is a
-    # baseline, not a real complexity policy (out of scope for this project)
+    # An unconstrained str would let "" hash and store successfully -- 8
+    # is a baseline, not a real complexity policy (out of scope for this project).
     password: str = Field(min_length=8)
 
-    # without this, "Pat@x.com" and "pat@x.com" register as two accounts
-    # and a same-address-different-case login 401s
+    # Without this, "Pat@x.com" and "pat@x.com" register as two accounts
+    # and a same-address-different-case login 401s.
     @field_validator("email")
     @classmethod
     def _lowercase_email(cls, value: str) -> str:
@@ -20,6 +22,8 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
+    """POST /auth/login's request body."""
+
     email: EmailStr
     password: str
 
@@ -30,5 +34,7 @@ class LoginRequest(BaseModel):
 
 
 class UserOut(BaseModel):
+    """A signed-in user's public identity -- never includes the password hash."""
+
     id: uuid.UUID
     email: str
