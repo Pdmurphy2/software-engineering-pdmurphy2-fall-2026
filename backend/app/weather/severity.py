@@ -1,20 +1,7 @@
-"""Severity scoring for a single forecast slot (docs/design.md §5).
+"""Score a forecast slot using the highest matching weather threshold.
 
-A slot's severity is the max of every rule that matches -- not the first
-match, all of them. Hardcoded here, not admin-editable (FR-49 is cut --
-no admin panel this week); design.md's `severity_rules` DB table and
-admin UI are specified but not built.
-
-Thresholds are kept in design.md's original imperial numbers (mph, degF,
-inches, miles), converted once at import time -- our forecast data is
-metric (Open-Meteo's default units), but writing e.g. `_mph_to_kmh(35)`
-instead of `56.33` keeps the number checkable against the spec table at
-a glance.
-
-Not implemented: the lightning-potential rule. Design.md says "tune in
-spike" for its threshold, but a real spike found lightning_potential
-null in every slot tested (192/192) -- no real data to tune against yet.
-Revisit if that ever changes.
+Thresholds use the specification's imperial values, converted once to metric.
+Rule background: CODE_NOTES.md#forecast-series-and-severity-inputs.
 """
 
 
@@ -73,8 +60,7 @@ def score(slot: dict, mode: str) -> int:
         slot: Weather values for one 15-minute slot. "weather_code" must
             be present and non-null -- callers (window.evaluate) are
             responsible for treating a slot with no weather_code as
-            Unknown before ever calling this (FR-56); this function
-            doesn't make that call itself. The other keys --
+            Unknown before calling this (FR-56). The other keys --
             wind_gust_kmh, precip_rate_mm_h, visibility_m, temperature_c
             -- are optional; a missing one just means that rule doesn't
             contribute, not that the whole slot is unknown.
@@ -84,6 +70,7 @@ def score(slot: dict, mode: str) -> int:
         Severity from 0 (clear) to 4 (dangerous). An unrecognized
         weather_code is treated as non-hazardous (0), not an error.
     """
+    # Start with the weather code, then add rules for each available measurement.
     severities = [_weather_code_severity(slot["weather_code"], mode)]
 
     if slot.get("wind_gust_kmh") is not None:
@@ -115,13 +102,22 @@ def _below(value: float, threshold: float) -> bool:
 
 
 def _max_matching(rules: list[tuple[float, int]], value: float, matches) -> int:
-    """Return the highest severity among every (threshold, severity) rule the value matches."""
-    hits = [severity for threshold, severity in rules if matches(value, threshold)]
-    return max(hits, default=0)
+    """Return the highest severity from rules accepted by the comparison callback.
+
+    Args:
+        rules: (Threshold, severity) pairs in the measurement's units.
+        value: Measurement to compare with each threshold.
+        matches: Function returning whether (value, threshold) meets a rule.
+
+    Returns:
+        Highest matching severity, or zero when no rule matches.
+    """
+    matching_severities = [severity for threshold, severity in rules if matches(value, threshold)]
+    return max(matching_severities, default=0)
 
 
 def _temperature_severity(temp_c: float, mode: str) -> int:
-    """Return the highest severity among every two-sided temperature band the value falls outside."""
+    """Return the highest band severity at or beyond a cold/hot boundary."""
     bands = _TEMPERATURE_BANDS_C.get(mode, [])
-    hits = [severity for low, high, severity in bands if temp_c <= low or temp_c >= high]
-    return max(hits, default=0)
+    matching_severities = [severity for lower_c, upper_c, severity in bands if temp_c <= lower_c or temp_c >= upper_c]
+    return max(matching_severities, default=0)

@@ -1,7 +1,4 @@
-"""SQLAlchemy models -- the DB schema as it exists right now. Alembic
-migrations (alembic/versions/) track how it got here; this file is just
-what it currently looks like.
-"""
+"""Current SQLAlchemy tables; schema changes are recorded in Alembic migrations."""
 
 import uuid
 from datetime import datetime
@@ -16,10 +13,7 @@ class Base(DeclarativeBase):
 
 
 class User(Base):
-    """An account (design.md §6, §10). Just enough for FR-38
-    (register/login/logout) -- columns for things nothing reads yet
-    (role, is_active) aren't here; add them when a real feature needs
-    them, not before."""
+    """An account with its public email, password hash, and creation timestamp (FR-38)."""
 
     __tablename__ = "users"
 
@@ -30,9 +24,11 @@ class User(Base):
 
 
 class ForecastCache(Base):
-    """One row per (cell, source): the 15-minute forecast series for a
-    ~2km grid cell, so nearby checkpoints share one row instead of each
-    fetching (and storing) their own (design.md §4.4)."""
+    """One forecast series per (latitude/longitude cell key, provider source).
+
+    The grid uses 0.02-degree spacing. series holds elevation, timestamps, and
+    aligned variable arrays; fetched_at and expires_at control cache age.
+    """
 
     __tablename__ = "forecast_cache"
 
@@ -44,12 +40,11 @@ class ForecastCache(Base):
 
 
 class Trail(Base):
-    """A real, curated trail in the catalog (design.md §6/§7.6, ADR-021) --
-    seeded once via migration from real, ORS-verified data, not a live
-    external search. distance_m/elevation_gain_m are static physical
-    properties of the trail; estimated hiking *time* stays dynamic
-    (depends on pace/date) and is computed by the existing planner from
-    trailhead/destination, not stored here."""
+    """A curated trail with fixed endpoints and catalog distance/elevation (ADR-021).
+
+    The planner calculates travel time from its fetched route and selected pace.
+    Catalog measurements are seed data, not recalculated planning results.
+    """
 
     __tablename__ = "trails"
 
@@ -66,11 +61,10 @@ class Trail(Base):
 
 
 class TrailRating(Base):
-    """A user's 1-5 star rating of a trail (FR-64) -- one row per
-    (trail, user); re-rating replaces it rather than adding a second one.
-    Average shown to users is computed on read (AVG(stars)), not
-    denormalized onto Trail -- the dataset is small enough that a cached
-    column would only add a sync-bug risk for no real benefit."""
+    """One user's 1–5 star rating per trail; re-rating updates this row (FR-64).
+
+    The API computes the trail's average on read rather than storing a second copy.
+    """
 
     __tablename__ = "trail_ratings"
 

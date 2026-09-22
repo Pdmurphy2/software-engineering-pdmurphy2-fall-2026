@@ -1,9 +1,4 @@
-"""openrouteservice adapter: routing and place search for the planner.
-
-Only provider that does routing (data-sources.md: "no routing fallback in
-Version 1"), so this stays a plain module rather than an interface with a
-single implementation -- see AGENTS.md's rule against that.
-"""
+"""Request driving/hiking routes and US place-search results from openrouteservice."""
 
 from dataclasses import dataclass
 
@@ -78,15 +73,17 @@ def geocode(query: str) -> list[Place]:
         query: Free-text place or address search string.
 
     Returns:
-        Up to 5 matching places, most relevant first. Empty if nothing matched.
+        Up to 5 US places in provider order. Empty if nothing matched.
 
     Raises:
-        ProviderError: The request failed after retrying transient errors.
+        ProviderError: Retries were exhausted or ORS returned an error status.
     """
+    # Request a small US-only result list; geocoding uses query-parameter authentication.
     data = _get_with_retry(
         f"{ORS_BASE_URL}/geocode/search",
         params={"api_key": settings.ors_api_key, "text": query, "boundary.country": "US", "size": 5},
     )
+    # Translate GeoJSON longitude-first coordinates into named fields.
     return [
         Place(
             label=feature["properties"]["label"],
@@ -111,8 +108,9 @@ def get_route(origin: tuple[float, float], destination: tuple[float, float], mod
     Raises:
         RouteNotFoundError: The provider could not find a route between
             the points.
-        ProviderError: The request failed after retrying transient errors.
+        ProviderError: Retries were exhausted or ORS returned an error status.
     """
+    # Select the routing profile and request elevation only for the hiking model.
     profile = _PROFILE_BY_MODE[mode]
     body: dict = {"coordinates": [list(origin), list(destination)]}
     if mode == "hiking":

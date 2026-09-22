@@ -1,3 +1,4 @@
+/** Place-search requests to the backend geocoding endpoint. */
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
 export interface Place {
@@ -6,9 +7,14 @@ export interface Place {
   lon: number;
 }
 
+/**
+ * Search for places or addresses matching the query (FR-1).
+ *
+ * @param query Free-text place or address. Fewer than two trimmed characters skips the request.
+ * @returns Matching places, empty if nothing matched or the query was too short.
+ * @throws If the request fails.
+ */
 export async function searchPlaces(query: string): Promise<Place[]> {
-  // mirrors the backend's min_length=2 (app/api/geocode.py) -- skip the
-  // request entirely rather than send one that would just 422
   if (query.trim().length < 2) return [];
 
   const response = await fetch(`${API_BASE_URL}/geocode?q=${encodeURIComponent(query)}`);

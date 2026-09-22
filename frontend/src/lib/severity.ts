@@ -1,7 +1,4 @@
-// design.md §5.1 -- shared between the timeline (text badge) and the map
-// (marker fill color), so both always agree on what a severity means.
-// Extracted here once the map needed the same mapping the timeline
-// already had -- a real second use, not a guess that this might be handy.
+/** Shared severity labels, marker colors, and weather-code descriptions. */
 
 const SEVERITY_LABELS: Record<number, string> = {
   0: "Clear",
@@ -21,21 +18,17 @@ const SEVERITY_COLORS: Record<number, string> = {
 
 const UNKNOWN_COLOR = "#6b7280";
 
+/** Human-readable severity label, or "Unknown" for null (FR-56 -- never guessed as Clear). */
 export function severityLabel(severity: number | null): string {
   return severity === null ? "Unknown" : SEVERITY_LABELS[severity];
 }
 
+/** Marker/badge color for a severity level, or a neutral gray for Unknown. */
 export function severityColor(severity: number | null): string {
   return severity === null ? UNKNOWN_COLOR : SEVERITY_COLORS[severity];
 }
 
-// WMO weather codes (backend/app/weather/severity.py's own vocabulary).
-// Covers every code severity.py's _WEATHER_CODE_SEVERITY explicitly scores,
-// plus the common non-hazardous codes (1, 2 -- mainly clear, partly cloudy)
-// Open-Meteo actually returns that severity.py scores as 0 via its default
-// (`.get(code, 0)`) rather than listing explicitly. Deliberately NOT a 1:1
-// mirror of that dict -- a code missing here falls through to a generic
-// "Weather code N" rather than a guessed label.
+// WMO codes used by the backend; unlisted codes receive a numeric fallback label.
 const WEATHER_CODE_LABELS: Record<number, string> = {
   0: "Clear",
   1: "Mainly clear",
@@ -67,6 +60,7 @@ const WEATHER_CODE_LABELS: Record<number, string> = {
   99: "Thunderstorm with heavy hail",
 };
 
+/** Human-readable label for a WMO weather code, or a generic fallback for an unlisted one. */
 export function weatherCodeLabel(code: number | null): string {
   if (code === null) return "—";
   return WEATHER_CODE_LABELS[code] ?? `Weather code ${code}`;

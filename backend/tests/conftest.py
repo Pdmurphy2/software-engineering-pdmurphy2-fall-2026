@@ -5,9 +5,10 @@ from app.db.session import SessionLocal
 
 @pytest.fixture
 def db_session():
-    """A DB session for integration tests. Nothing gets committed, so
-    whatever a test does is rolled back automatically at teardown — no
-    manual cleanup, and no risk of one test's data leaking into another.
+    """Yield a database session and roll back uncommitted changes at teardown.
+
+    Tests using this fixture must not commit; API fixtures override get_db
+    to use this session instead of the normal committing request dependency.
     """
     session = SessionLocal()
     yield session

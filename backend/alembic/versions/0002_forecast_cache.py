@@ -4,9 +4,7 @@ Revision ID: 0002
 Revises: 0001
 Create Date: 2026-09-20
 
-First real table (see docs/decisions.md ADR-011) — chunk 1's baseline
-migration was deliberately empty until something actually needed to
-persist data. This is that something (design.md §4.4, §6).
+The first persistent table after the empty baseline (ADR-011, design §4.4/§6).
 """
 from alembic import op
 import sqlalchemy as sa
@@ -20,6 +18,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Create the forecast cache table."""
     op.create_table(
         "forecast_cache",
         sa.Column("cell_key", sa.String, primary_key=True),
@@ -31,4 +30,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Drop the forecast cache table and its cached forecasts."""
     op.drop_table("forecast_cache")

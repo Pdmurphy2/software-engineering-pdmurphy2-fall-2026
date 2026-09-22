@@ -1,9 +1,4 @@
-"""Shared FastAPI dependencies for anything that needs to know who's
-logged in, or guard a state-changing request (design.md §10). Split out of
-auth.py because the first two consumers (`GET /auth/me`, `POST
-/auth/logout`) already need it -- a real second usage, not speculation
-ahead of one.
-"""
+"""Resolve the session user and check CSRF tokens for protected API requests."""
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -32,8 +27,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if user_id is None:
         raise _unauthenticated()
 
-    # A valid token for an account that no longer exists is treated the
-    # same as "no token at all" -- there's nothing else it could sensibly mean.
+    # The token must still identify an account in the database.
     user = db.get(User, user_id)
     if user is None:
         raise _unauthenticated()
@@ -41,11 +35,15 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
 
 
 def require_csrf(request: Request) -> None:
-    """Raise 403 unless the CSRF header matches the CSRF cookie (double-submit pattern).
+    """Require the readable CSRF cookie and request header to contain the same token.
 
-    The header can only be set by same-origin JS reading the (non-
-    HttpOnly) csrf_token cookie -- a cross-site request carries the
-    cookie automatically but can't read it to also set this header.
+    Args:
+        request: Incoming request carrying csrf_token and X-CSRF-Token.
+
+    Raises:
+        HTTPException: 403 if either token is absent or the values differ.
+
+    Browser context: CODE_NOTES.md#browser-authentication-boundaries.
     """
     cookie_token = request.cookies.get("csrf_token")
     header_token = request.headers.get("x-csrf-token")

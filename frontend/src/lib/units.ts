@@ -1,8 +1,4 @@
-// The backend stores everything internally in metric/SI on purpose
-// (docs/design.md's own architecture: "conversion to imperial happens in
-// the frontend") -- this is that conversion, and the only place it
-// happens. Formatters return "—" for null so callers don't each need
-// their own null check.
+/** Convert backend metric values to display units; nullable formatters show an em dash for missing data. */
 
 function metersToFeet(m: number): number {
   return m * 3.28084;
@@ -20,18 +16,22 @@ function celsiusToFahrenheit(c: number): number {
   return (c * 9) / 5 + 32;
 }
 
+/** Format meters as miles, e.g. "3.1 mi". */
 export function formatDistance(meters: number): string {
   return `${kmToMiles(meters / 1000).toFixed(1)} mi`;
 }
 
+/** Format meters as feet, or "—" if elevation is unknown. */
 export function formatElevation(meters: number | null): string {
   return meters !== null ? `${Math.round(metersToFeet(meters))} ft` : "—";
 }
 
+/** Format Celsius as Fahrenheit, or "—" if unknown. */
 export function formatTemperature(celsius: number | null): string {
   return celsius !== null ? `${celsiusToFahrenheit(celsius).toFixed(0)}°F` : "—";
 }
 
+/** Format km/h as mph, or "—" if unknown. */
 export function formatWindGust(kmh: number | null): string {
   return kmh !== null ? `${kmhToMph(kmh).toFixed(0)} mph` : "—";
 }
@@ -40,6 +40,7 @@ function mmToInches(mm: number): number {
   return mm / 25.4;
 }
 
+/** Format mm/h as in/h, or "None"/"—" for zero/unknown. */
 export function formatPrecipRate(mmPerHour: number | null): string {
   if (mmPerHour === null) return "—";
   if (mmPerHour === 0) return "None";

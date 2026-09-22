@@ -1,8 +1,4 @@
-# Pinned to exact versions verified working in this project (see the build
-# log / NOTES.md), not guessed. These are our direct dependencies only —
-# their own sub-dependencies (starlette, pydantic, click, ...) aren't
-# pinned here; that's what a full lockfile would be for, which is more
-# machinery than a one-week project needs.
+# Direct dependency versions used by this project; transitive dependencies are not locked here.
 
 # web framework + the server that actually runs it
 fastapi==0.141.1
@@ -16,13 +12,11 @@ psycopg[binary]==3.3.6
 # typed config from environment variables / .env
 pydantic-settings==2.15.0
 
-# testing, and an HTTP client (used by FastAPI's TestClient now, and by
-# our own provider adapters from chunk 2 onward)
+# Testing and HTTP requests used by the test client and provider adapters
 pytest==9.1.1
 httpx==0.28.1
 
-# auth (chunk 9a) -- Argon2id password hashing + signed JWTs, per
-# design.md §10; email-validator backs Pydantic's EmailStr
+# Auth: password hashing, signed session tokens, and Pydantic EmailStr validation.
 argon2-cffi==23.1.0
 pyjwt==2.10.1
 email-validator==2.3.0

@@ -14,6 +14,9 @@ Topics:
 - [Forecast caching](#forecast-caching)
 - [Auth and sessions](#auth-and-sessions)
 - [Trail catalog](#trail-catalog)
+- [Frontend request races](#frontend-request-races)
+- [Trip form and result display](#trip-form-and-result-display)
+- [Keyboard accessibility](#keyboard-accessibility)
 - [Hiking slope windows](#hiking-slope-windows)
 - [Driving durations and distances](#driving-durations-and-distances)
 - [Checkpoint placement](#checkpoint-placement)
@@ -27,6 +30,11 @@ Implementation: [retry.py](backend/app/providers/retry.py), [ors.py](backend/app
 [test_open_meteo_provider.py](backend/tests/test_open_meteo_provider.py).
 
 ### Provider retry scope
+
+The loop makes at most three attempts, not an initial attempt plus three retries. Its current
+implementation sleeps for 1, 2, and 4 seconds after failures, including after the final failure before
+raising. Only 429, 500, 502, 503, and 504 responses are retried. Other statuses are returned to the
+adapter, which decides whether they mean a missing route or another provider error.
 
 `request_with_retry` retries on `httpx.RequestError`, the common parent of every transport-level
 failure. An earlier version caught only `httpx.TimeoutException`. `httpx.ConnectError` (DNS failure,
@@ -61,6 +69,28 @@ checkpoints rather than a crash or wrong data, and closing every fetch-time/dura
 combination would mean requesting well past 7 extra days for a case that's already handled safely.
 `test_forecast_days_requests_8_not_7` pins the current value so it can't silently regress. See
 [the coverage investigation](NOTES.md#forecast-days-coverage) for the original live measurements.
+
+### Forecast series and severity inputs
+
+Open-Meteo results are matched to requested cells by their positions in the response. Recorded batch
+responses reported identical latitude/longitude for distinct requested cells, with differing
+elevations; using returned coordinates as dictionary keys would lose that distinction. The adapter
+normalizes a single-location object into a list before pairing entries. Regression coverage is in
+[test_open_meteo_provider.py](backend/tests/test_open_meteo_provider.py).
+
+Forecast variables retain provider names until the window evaluator extracts one slot. Precipitation
+is a 15-minute sum in millimeters; multiplying by four produces the hourly-equivalent rate required
+by severity thresholds. Each array is expected to align with the forecast timestamps.
+
+Severity thresholds are fixed in code; the specified admin editor and severity-rules table are not
+built. Imperial constants remain visible for comparison with the specification, then convert once
+to metric. The highest matching rule wins. A missing weather code makes the slot unknown before
+scoring; missing optional measurements skip their rules. An unrecognized non-null weather code
+currently contributes severity zero, while other measurements can still raise the score.
+
+The spike recorded null lightning potential in all 192 tested slots, leaving no threshold to tune.
+The adapter still requests this variable, but scoring does not use it. This is recorded investigation
+history, not a claim about every future provider response.
 
 ## Weather window evaluation
 
@@ -120,8 +150,14 @@ A weather-provider failure degrades only the cells that needed a live fetch to U
 `forecast_fetched_at` on a cache hit is the row's own original fetch time, not the moment it was
 read back out of the cache (FR-28); `_deserialize` reads it from `row.fetched_at` specifically
 for this reason, checked by `test_fr28_a_cache_hit_reports_the_original_fetch_time_not_now`,
-whose own comment explains why a less careful version of this test would still pass even if that
-were wrong.
+which supplies a row twenty minutes old so replacing its timestamp with the lookup time would fail.
+
+There is a small distinction between a fresh object's timestamp and the stored row's timestamp:
+the provider parser assigns `Forecast.fetched_at`, then `_store_in_cache` samples its own current
+time for all rows in that store operation. A cache hit preserves that stored timestamp. The code
+does not copy the fresh object's timestamp verbatim into the row; this readability pass documents
+the existing behavior without changing it. Grid spacing is measured in degrees, so “roughly 2 km”
+is an approximation, not a fixed cell width at every latitude.
 
 ## Auth and sessions
 
@@ -130,12 +166,32 @@ Implementation: [security.py](backend/app/core/security.py), [auth.py](backend/a
 tests: [test_auth_api.py](backend/tests/test_auth_api.py). Specification:
 [design §10](docs/design.md#10-security-and-privacy).
 
-Passwords are hashed with Argon2id (`security.hash_password`); sessions are a signed JWT (7-day
-expiry) carried in an HttpOnly, Secure, SameSite=Lax cookie -- readable by the server, invisible to
-JS, not sent cross-site. A second, non-HttpOnly `csrf_token` cookie implements the double-submit
-pattern (design §10): the frontend reads it itself and echoes it back as a header on every mutating
-request (`deps.require_csrf`), which a cross-site attacker's forged request carries automatically but
-can't read to also set.
+Passwords are hashed with Argon2id (`security.hash_password`). Sessions use a signed JWT with a
+seven-day expiry, carried in an HttpOnly, Secure, SameSite=Lax cookie. Authenticated mutations also
+check the readable `csrf_token` cookie against the `X-CSRF-Token` request header.
+
+### Browser authentication boundaries
+
+The local frontend and API use different ports, so they have different origins. Credentialed fetches
+and the API's CORS configuration allow the frontend to work with the API response and cookies.
+Cookies are not isolated by port: the frontend can read the non-HttpOnly CSRF cookie on the same
+host. The session cookie is HttpOnly, so JavaScript instead calls `/auth/me` to identify the account.
+
+Secure restricts cookie transmission to secure connections, with localhost behavior verified during
+development. SameSite=Lax limits cross-site sending; it does not mean “never sent cross-site,” since
+some top-level navigations qualify. Likewise, HttpOnly prevents reading the cookie value through
+JavaScript; it does not make the application immune to script injection. Earlier comments collapsed
+these distinct boundaries into stronger claims than the attributes provide.
+
+Logout, rating, and favorite mutations require both a session and matching CSRF values. Registration
+and login establish the cookies. A page unable to read the CSRF cookie cannot derive the matching
+header merely by causing a browser request. The server explicitly checks both token presence and
+equality. Logout clears browser cookies; it does not revoke copies of an issued JWT.
+
+Registration assigns a UUID before flushing the insert. The flush sends pending writes to the
+database; the request's `get_db` dependency commits after successful handling or rolls back on an
+exception. Tests override that dependency with a session they roll back afterward. This isolation
+depends on tests not committing their own changes.
 
 ### Why the auth test client uses an https:// base URL
 
@@ -170,6 +226,201 @@ perturbation: temporarily skipped the existence check in `favorite_trail` and re
 `psycopg.errors.UniqueViolation` -- confirming the dict-based composite-PK lookup, and the
 duplicate-prevention check built on it, are both genuinely load-bearing. See
 [the investigation](NOTES.md#composite-pk-lookup) for the original trace.
+
+### Trail seed provenance
+
+[Migration 0004](backend/alembic/versions/0004_trails.py) fixes five catalog rows at their recorded
+coordinates and measurements. The original investigation used named OSM trail ways and landmarks,
+checked routes through the app, and inspected ORS instructions. Blue Lakes used the established
+default coordinates (ADR-012/018/019/020). Hanging Lake stayed on its named trail. Royal Arch followed
+Chautauqua, Bluebell Hiking, and Royal Arch trails to the named viewpoint. Maroon Lake used its named
+trail junctions. Montrose deliberately retains the documented case that also follows streets,
+including Tributary Street, North Maple Avenue, and Riverbottom Drive.
+
+The seed distances came from route planning. Elevation gains were derived from the returned
+checkpoints, not an `elevation_gain_m` field in the planning response. The journal records Blue Lakes
+at 467 m gain with this sampling, compared with 527.8 m from the earlier full-resolution geometry
+calculation. That sampling difference is an accepted limitation of the catalog measurements.
+The migration defines its own lightweight table for insertion, keeping its historical schema
+independent of future ORM changes. No seed values or migration operations changed in this pass.
+
+### Catalog view state
+
+The API returns each trail's aggregate rating, not the current user's individual rating. The
+frontend records “Your rating” locally after a successful mutation and clears it on account changes
+or reload. The favorites endpoint supplies both the favorite-button id set and the favorites view.
+That view shows all favorites and ignores the public catalog's search text.
+
+Removing a favorite updates the visible list immediately because the list effect's query, view, and
+account dependencies have not changed. Mutation handlers clear their busy indicator in `finally`,
+even if they ignored the response after an account switch. Account checks and their regression
+history are described under [frontend request races](#frontend-request-races).
+
+## Frontend request races
+
+Implementation: [App.tsx](frontend/src/App.tsx), [PlaceSearch.tsx](frontend/src/components/PlaceSearch.tsx),
+[TrailCatalog.tsx](frontend/src/components/TrailCatalog.tsx). Regression tests:
+[App.test.tsx](frontend/src/App.test.tsx), [PlaceSearch.test.tsx](frontend/src/components/PlaceSearch.test.tsx),
+[TrailCatalog.test.tsx](frontend/src/components/TrailCatalog.test.tsx).
+
+React doesn't cancel a `fetch` just because the component moved on -- a slower, earlier request can
+still resolve and call its own `.then()`/`.catch()` after something newer has already changed what's
+on screen. An external audit found four real instances of this across three different shapes, each
+needing a different fix because the "what changed" signal is different in each case.
+
+### Debounced search: a cancelled flag in the effect's own cleanup
+
+`PlaceSearch`'s and `TrailCatalog`'s search effects both debounce with `setTimeout`, but clearing the
+*timer* on a new keystroke doesn't cancel a request already in flight by the time a newer one starts
+-- a slower "Denver" search resolving after a faster "Boulder" one used to overwrite Boulder's results
+with stale ones. Fixed with a `let cancelled = false` closure variable local to that effect run,
+checked before applying the response; the effect's own cleanup function (which React calls before the
+*next* run starts, whether from a new keystroke or an unmount) sets it `true`. This is the natural fit
+specifically because the request lives entirely inside one `useEffect` run, which already has a
+cleanup hook to flip the flag in.
+
+### A multi-step submission: a shared generation counter
+
+`App.tsx`'s `handleSubmit` isn't a single effect -- it's a sequence that can `await` two separate
+`planTrip()` calls (a drive leg, then a chained hike leg), and the thing that can go stale is "the
+inputs this whole submission was for," which can change from several different places (a catalog
+pick, a map click, an input's `onBlur`, or a settings control's `onChange`), not just a re-run of the
+same effect. A single closure-scoped `cancelled` flag doesn't fit that shape. Instead,
+`requestGenerationRef` is a ref holding a counter; anything that invalidates in-flight work calls
+`invalidateInFlightRequest()` to bump it. `handleSubmit` captures its own generation number at the
+start and checks it's still current after each `await`, in both the success and catch paths, before
+touching state. This was built incrementally and had real gaps caught along the way -- see
+[the investigation](NOTES.md#frontend-stale-plan-response) for the missing call sites (mode, pace,
+out-and-back, and departure-time controls didn't call `invalidateInFlightRequest()` at all on the
+first pass).
+
+Hiking pace and out-and-back settings clear only the displayed result that uses them: the primary
+result in hiking mode, or the additional hike in driving mode. They still increment the shared
+counter, so even a pending driving response is discarded. The current implementation uses one
+counter for the entire submission rather than one per leg. Clearing a displayed result and
+invalidating a pending response are related but distinct operations.
+
+The submit button stays disabled until the request sequence finishes. Input changes invalidate its
+responses but do not cancel the network calls; `finally` clears loading even when the response was
+discarded. This prevents an input change from leaving the button disabled indefinitely.
+
+`App.test.tsx` stubs the auth, catalog, and map components to isolate this counter. PlaceSearch stays
+real, but its geocoding function is mocked explicitly. Relying on its empty-query guard to prevent
+network access would make a later query-typing test call the real backend. The existing test checks
+a mode change during a pending request; its control checks that an unchanged form displays results.
+
+### Account switching: a live ref for handlers, a cancelled flag for effects
+
+`TrailCatalog.tsx` has two different account-switch races, fixed with two different idioms on
+purpose, not by accident:
+
+- `handleRate`/`handleToggleFavorite` are plain event handlers, not effects -- there's no cleanup hook
+  to flip a flag in, and a handler's own closure over `currentUser` is frozen at the render that
+  created it, so it can't tell "has the account changed since I started." Fixed with a
+  `currentUserRef` that a small effect keeps mirroring the live `currentUser` value; each handler
+  captures the account it was called for, then compares against `currentUserRef.current` after every
+  `await` before writing state. See [the investigation](NOTES.md#frontend-account-switch-mutation-race)
+  for the original reproduction (a slow rating from account A landing under account B).
+- The `listFavorites()` effect that drives both "My Favorites" and the favorite-button state, by
+  contrast, *is* an effect keyed on `[currentUser]` -- so the same `cancelled`-flag-in-cleanup pattern
+  as the debounced search above is both sufficient and the more idiomatic fit; no ref needed. This one
+  was missed on the first account-switch fixing pass (the mutation handlers got fixed, this sibling
+  effect didn't) -- worse than a display bug, since it fed the favorite button's own state, so a stale
+  response could make the next click send the wrong mutation. See
+  [the investigation](NOTES.md#frontend-account-switch-effect-race) for the reproduction.
+
+## Trip form and result display
+
+Implementation: [App.tsx](frontend/src/App.tsx). Request regression tests:
+[App.test.tsx](frontend/src/App.test.tsx). These tests cover submission state, not every display helper
+or real map interaction described below.
+
+### Default demo route
+
+The form starts with Blue Lakes Trail #201 in the Mt. Sneffels Wilderness, from its trailhead to the
+mapped trail near Lower Blue Lake, with out-and-back enabled. The original investigation compared
+the destination with the lake's OSM shoreline polygon and found the closest mapped trail point about
+99 m away. The trail crosses the outlet river rather than following the shore. Recorded routing
+instructions named the trail, while earlier in-town examples sometimes followed parallel streets.
+These are the reasons for this demo location; they are not guarantees about every future route.
+See [ADR-012 and ADR-017 through ADR-020](docs/decisions.md) for the coordinate history.
+
+### Map props and camera state
+
+`useMemo` keeps parsed coordinate objects stable while their text fields are unchanged, and
+`useCallback` keeps the map-pick handler stable until the selected field changes. These identities
+matter because MapView's effects depend on them. Earlier comments said every new callback rebuilt
+the map; that described an older implementation. The current [MapView](frontend/src/components/MapView.tsx)
+creates the map in an effect with no dependencies, draws routes and markers in another effect, and
+attaches the click listener separately. A callback change now refreshes the listener rather than
+recreating the map. Stable coordinate objects also avoid unnecessary drawing-effect runs.
+
+Map cleanup resets `didInitialFitRef` along with the map instance. Development StrictMode can
+repeat effect setup and cleanup while preserving refs and state, so a recreated map needs its own
+initial fit. Before a route exists, endpoint markers trigger that fit only once; later pin changes
+preserve the camera. While a route exists, the drawing effect fits its bounds whenever it reruns.
+The additional hike marker is drawn outside that route/picker branch so it remains visible over a
+driving route. Checkpoint circles avoid requiring marker-icon assets for those weather markers.
+
+Origin or primary-destination changes clear both displayed plans because an additional hike begins
+at the drive's destination. Changing only the additional hike's destination preserves the displayed
+drive. Typed coordinates trigger this clearing on blur, so the route remains visible while editing.
+
+### Coordinate text parsing
+
+JavaScript's `Number("")` returns zero. Submitting direct numeric conversions once let a cleared
+coordinate field become an unintended location with latitude or longitude zero. `toPoint` explicitly
+rejects blank text and conversions yielding `NaN`; both the map and submit handler use that result.
+It does not check finiteness or latitude/longitude ranges. Geographic validation belongs to the API.
+Its `null` result treats missing and unparseable input alike; it does not distinguish those cases.
+
+### Forecast display details
+
+The primary result can be driving or hiking. When driving includes a hike, the frontend submits a
+second independent plan starting at the drive's destination and arrival time (ADR-015). The combined
+view adds distances, durations, and unknown-checkpoint counts, and takes the highest known severity.
+If both severities are unknown, the combined severity stays unknown. A failed hike request leaves
+the completed driving result visible. Out-and-back applies to hiking only; no drive-home leg is added.
+
+An earlier display omitted `partial_data` and `data_quality` even though the API supplied them.
+`DataQualityNote` now shows `*` for partial data, otherwise `~` for interpolated data. Partial data
+takes precedence if both apply. Unavailable weather uses the severity's Unknown label instead of a
+separate flag. The interpolated label follows the backend's fetch-relative horizon heuristic.
+
+The condition tooltip carries the retrieval timestamp (FR-28/NFR-7) and, when it differs from the
+checkpoint ETA, the worst-slot timestamp (FR-23). The tooltip keeps the table at eight columns; it
+does not make retrieval time permanently visible. An earlier comment incorrectly said retrieval
+time must be null for unavailable weather: a fetched forecast with no usable slots at this ETA still
+has a retrieval timestamp. The helper shows either timestamp when applicable and compares parsed
+instants so equivalent ISO timestamps with different offsets do not produce a false difference.
+See [window.py](backend/app/weather/window.py) for the source of these fields.
+
+## Keyboard accessibility
+
+Implementation: [PlaceSearch.tsx](frontend/src/components/PlaceSearch.tsx),
+[StarRating.tsx](frontend/src/components/StarRating.tsx). Specification: NFR-14.
+
+Search results and interactive star ratings are real `<button>` elements, not a `<span onClick>` or
+`<li onMouseDown>` -- only a real button is keyboard-focusable and Enter/Space-activatable for free.
+
+The first attempt at this fix kept `onMouseDown` as the selection handler on the new button, which
+looked focusable but was functionally dead on Enter: a keyboard-triggered activation fires `click`
+directly and skips `mousedown` entirely, so `onMouseDown` never fires for it at all. The actual fix
+uses `onClick`, which fires for both a mouse click and a keyboard Enter/Space.
+
+Switching away from `onMouseDown` also meant reworking how `PlaceSearch`'s dropdown closes: the
+original version delayed closing on blur with a `setTimeout` so a mouse click could register before
+the list unmounted, but naively closing immediately on blur would unmount a result button the instant
+Tab moved focus toward it (native blur fires immediately on Tab), making it unreachable by keyboard at
+all. The fix checks `event.relatedTarget` against the whole widget's container in a single
+container-level `onBlur`, to tell "focus moved elsewhere inside this component" (don't close) from
+"focus actually left" (close) -- this supports both Tab navigation into a result and a plain
+click-away-to-dismiss. See [the investigation](NOTES.md#frontend-keyboard-accessibility) for the
+original bug and fix.
+
+**Not browser-verified.** No headless-browser tool is available in this environment, so this is
+build-clean and reasoned through carefully, but the keyboard behavior specifically -- which only shows
+up by actually tabbing through the page -- has never been confirmed in a real browser.
 
 ## Hiking slope windows
 

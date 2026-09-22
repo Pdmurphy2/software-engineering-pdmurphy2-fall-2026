@@ -13,9 +13,7 @@ from tests.factories import DEPARTURE, clear_forecast, long_hiking_route
 
 @pytest.fixture
 def client(db_session):
-    # override the app's real get_db with the test's rollback-based
-    # session, so requests through this client don't actually commit —
-    # same isolation guarantee as every other DB-touching test
+    # Replace the committing request dependency with the test's rollback session.
     app.dependency_overrides[get_db] = lambda: db_session
     yield TestClient(app)
     app.dependency_overrides.clear()
@@ -34,7 +32,7 @@ def _plan_request(mode: str = "hiking", out_and_back: bool = False) -> dict:
 def _mock_clear(monkeypatch):
     monkeypatch.setattr(trip_planner.ors, "get_route", lambda **kwargs: long_hiking_route())
     monkeypatch.setattr(
-        forecast_service.open_meteo, "get_forecasts", lambda cells: [clear_forecast(*c) for c in cells]
+        forecast_service.open_meteo, "get_forecasts", lambda cells: [clear_forecast(*cell) for cell in cells]
     )
 
 
@@ -77,7 +75,7 @@ def test_origin_lat_lon_is_translated_to_lon_lat_for_the_route_call(monkeypatch,
 
     monkeypatch.setattr(trip_planner.ors, "get_route", capture_route)
     monkeypatch.setattr(
-        forecast_service.open_meteo, "get_forecasts", lambda cells: [clear_forecast(*c) for c in cells]
+        forecast_service.open_meteo, "get_forecasts", lambda cells: [clear_forecast(*cell) for cell in cells]
     )
 
     client.post("/api/v1/trips/plan", json=_plan_request())
@@ -110,9 +108,7 @@ def test_route_too_long_returns_400(monkeypatch, client):
 
 
 def test_out_of_range_latitude_is_rejected(client):
-    # Range validation catches this regardless of what produced the bad
-    # value -- e.g. the frontend's Number("") bug turning a cleared field
-    # into a real point at (0, 0).
+    # Reject latitude outside [-90, 90] before asking a provider to route it.
     bad_request = _plan_request()
     bad_request["origin"] = {"lat": 200.0, "lon": -107.0}
 
@@ -147,7 +143,7 @@ def test_departure_at_without_a_timezone_offset_is_assumed_utc(monkeypatch, clie
     monkeypatch.setattr(
         forecast_service.open_meteo,
         "get_forecasts",
-        lambda cells: [clear_forecast(*c, weather_code=95) for c in cells],  # 95 = thunderstorm, severity 4
+        lambda cells: [clear_forecast(*cell, weather_code=95) for cell in cells],  # 95 = thunderstorm, severity 4
     )
 
     request = _plan_request()
@@ -179,19 +175,19 @@ def test_nfr4_weather_provider_outage_still_returns_the_route_not_a_502(monkeypa
     assert len(body["checkpoints"]) > 0
     assert body["summary"]["worst_severity"] is None  # Unknown, never a guessed Clear (FR-56)
     assert body["summary"]["unknown_checkpoints"] == len(body["checkpoints"])
-    assert all(cp["weather"]["data_quality"] == "UNAVAILABLE" for cp in body["checkpoints"])
+    assert all(checkpoint["weather"]["data_quality"] == "UNAVAILABLE" for checkpoint in body["checkpoints"])
 
 
 def test_repeated_plan_request_reuses_the_cached_forecast(monkeypatch, client):
     monkeypatch.setattr(trip_planner.ors, "get_route", lambda **kwargs: long_hiking_route())
-    calls = []
+    provider_calls = []
     monkeypatch.setattr(
         forecast_service.open_meteo,
         "get_forecasts",
-        lambda cells: calls.append(cells) or [clear_forecast(*c) for c in cells],
+        lambda cells: provider_calls.append(cells) or [clear_forecast(*cell) for cell in cells],
     )
 
     client.post("/api/v1/trips/plan", json=_plan_request())
     client.post("/api/v1/trips/plan", json=_plan_request())
 
-    assert len(calls) == 1  # second request's checkpoints landed in the same cells, served from cache
+    assert len(provider_calls) == 1  # second request's checkpoints landed in the same cells, served from cache

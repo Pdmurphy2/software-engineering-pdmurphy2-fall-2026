@@ -9,9 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 class Point(BaseModel):
     """A latitude/longitude coordinate, range-checked to reject nonsense values."""
 
-    # Range constraints close a real gap: an unconstrained float let an
-    # out-of-range or non-finite value (e.g. the frontend's Number("")
-    # bug, or a malformed direct API call) through as a "valid" point.
+    # Geographic ranges reject out-of-range and non-finite coordinates; zero is valid.
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
     label: str | None = None
@@ -36,12 +34,9 @@ class PlanRequest(BaseModel):
     @field_validator("departure_at")
     @classmethod
     def _assume_utc_if_naive(cls, value: datetime) -> datetime:
-        """Treat a timestamp with no "Z"/offset as UTC instead of rejecting it.
+        """Attach UTC to an offset-free timestamp; preserve an explicitly supplied offset.
 
-        The system is UTC internally throughout (NFR-18); this corrects
-        the common "forgot the Z" case rather than just being loud about
-        it. Background:
-        CODE_NOTES.md#why-a-naive-eta-is-normalized-instead-of-rejected.
+        Background: CODE_NOTES.md#why-a-naive-eta-is-normalized-instead-of-rejected.
         """
         if value.tzinfo is None:
             return value.replace(tzinfo=timezone.utc)
@@ -110,6 +105,9 @@ class ErrorDetail(BaseModel):
 
 
 class ErrorResponse(BaseModel):
-    """The error response shape every endpoint uses (design §7.5)."""
+    """Application error payload placed inside FastAPI's "detail" field.
+
+    Request-validation errors use FastAPI's separate 422 response format.
+    """
 
     error: ErrorDetail

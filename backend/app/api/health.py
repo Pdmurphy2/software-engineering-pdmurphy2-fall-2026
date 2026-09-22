@@ -1,3 +1,5 @@
+"""Check that the API can execute a database query."""
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -10,7 +12,6 @@ router = APIRouter()
 @router.get("/health")
 def health(db: Session = Depends(get_db)) -> dict:
     """Report whether the app and its database connection are both up."""
-    # A real query, not just "the process is alive" -- this only succeeds
-    # if the database connection actually works.
+    # Execute a query so success confirms database connectivity too.
     db.execute(text("SELECT 1"))
     return {"status": "ok", "database": "ok"}

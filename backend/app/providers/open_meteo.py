@@ -1,9 +1,4 @@
-"""Open-Meteo adapter: a batch of cells in, one Forecast per cell out.
-
-No API key needed (free, non-commercial use — data-sources.md). Batches
-every cell into a single request rather than one call per cell, per the
-free-tier limits and NFR-3.
-"""
+"""Fetch 15-minute weather series for a batch of latitude/longitude cells."""
 
 from datetime import UTC, datetime
 
@@ -13,19 +8,14 @@ from app.providers.retry import ProviderError, request_with_retry
 
 OPEN_METEO_BASE_URL = "https://api.open-meteo.com"
 
-# design §4.4, confirmed against a real request: weather_code,
-# temperature_2m, precipitation, and wind_gusts_10m vary at 15-minute
-# resolution; visibility does too. lightning_potential was null in every
-# slot tested -- callers should treat that as "no signal," not "error."
+# Request the variables used by scoring plus wind speed and lightning potential.
+# Recorded provider details: CODE_NOTES.md#forecast-series-and-severity-inputs.
 _VARIABLES = (
     "weather_code,temperature_2m,precipitation,wind_speed_10m,"
     "wind_gusts_10m,visibility,lightning_potential"
 )
-# Anchored to today's midnight, not to the request's timestamp -- 8 days
-# covers a departure up to 7 days out, but not always that departure's own
-# trip duration and evaluation window too. A real, accepted gap: NFR-4
-# degrades the uncovered tail to Unknown checkpoints rather than showing
-# wrong data. Background: CODE_NOTES.md#forecast-coverage-window.
+# Midnight-based coverage can still miss the tail of a trip departing seven days out.
+# Accepted coverage limits: CODE_NOTES.md#forecast-coverage-window.
 _FORECAST_DAYS = 8
 
 
@@ -43,8 +33,8 @@ class Forecast:
             None value means that slot is missing, not zero.
         fetched_at: When this data was actually retrieved from the
             provider (FR-28) -- "now" for a fresh fetch, or the original
-            fetch time on a cache hit (forecast_service._deserialize), not
-            the moment it was read back out of the cache.
+            timestamp recorded in the cache row on a cache hit, not the time
+            of that lookup. See CODE_NOTES.md#forecast-caching.
     """
 
     def __init__(
@@ -75,11 +65,12 @@ def get_forecasts(cells: list[tuple[float, float]]) -> list[Forecast]:
         One Forecast per input cell, in the same order. Empty if cells is empty.
 
     Raises:
-        ProviderError: The request failed after retrying transient errors.
+        ProviderError: Retries were exhausted or Open-Meteo returned an error status.
     """
     if not cells:
         return []
 
+    # Batch all cells and ask for UTC timestamps with the configured coverage.
     params = {
         "latitude": ",".join(str(lat) for lat, lon in cells),
         "longitude": ",".join(str(lon) for lat, lon in cells),
@@ -99,9 +90,7 @@ def get_forecasts(cells: list[tuple[float, float]]) -> list[Forecast]:
     # returns a list -- normalize to always be a list.
     locations = data if isinstance(data, list) else [data]
 
-    # Match response entries to requested cells BY POSITION, not by the
-    # response's own coordinates (see Forecast's lat/lon above) -- two
-    # distinct nearby cells can come back reporting identical coordinates.
+    # Match by position: distinct requested cells can have identical returned coordinates.
     return [_parse_forecast(cell, location) for cell, location in zip(cells, locations)]
 
 
@@ -109,7 +98,7 @@ def _parse_forecast(cell: tuple[float, float], location: dict) -> Forecast:
     """Build a Forecast for one requested cell from its response entry."""
     lat, lon = cell
     minutely = location["minutely_15"]
-    times = [datetime.fromisoformat(t).replace(tzinfo=UTC) for t in minutely["time"]]
+    times = [datetime.fromisoformat(timestamp_text).replace(tzinfo=UTC) for timestamp_text in minutely["time"]]
     series = {variable: values for variable, values in minutely.items() if variable != "time"}
 
     return Forecast(

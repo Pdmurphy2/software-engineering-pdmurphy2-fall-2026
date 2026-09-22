@@ -13,36 +13,33 @@ _MAX_ATTEMPTS = 3
 
 
 class ProviderError(Exception):
-    """A provider kept failing after retrying transient errors."""
+    """A provider request failed after retries or returned an error status."""
 
 
 def request_with_retry(request: Callable[[], httpx.Response]) -> httpx.Response:
-    """Retry a request up to 3 times, for transient failures only.
+    """Send a provider request up to three times (FR-54).
 
-    Retries on request exceptions (timeouts, connection failures) and
-    retryable HTTP status codes (429, 5xx), waiting 1s, then 2s, then 4s
-    between attempts. Any other response -- including a non-retryable
-    error status such as 404 -- is returned as-is; callers still need to
-    check the status code themselves (see app.providers.ors.RouteNotFoundError).
+    Retry transport failures and HTTP 429, 500, 502, 503, and 504 responses.
+    The current loop sleeps after each failed attempt: 1, 2, then 4 seconds,
+    including after the final failure. Other responses are returned unchanged.
 
     Args:
-        request: Callable that sends one HTTP request when invoked and
-            returns its response.
+        request: Callable that sends one request and returns its response.
 
     Returns:
-        The first response whose status code is not in the retryable set.
+        The first response outside the retryable status set. Callers must
+        still check for non-retryable errors, such as 400 or 404.
 
     Raises:
-        ProviderError: Every attempt failed with a retryable error.
+        ProviderError: All three attempts fail with retryable errors.
     """
     last_error: Exception | None = None
     for attempt in range(_MAX_ATTEMPTS):
         try:
             response = request()
         except httpx.RequestError as exc:
-            # RequestError is the common parent of every transport-level
-            # failure -- timeouts, DNS errors, refused connections, network
-            # unreachable. Background: CODE_NOTES.md#provider-retry-scope.
+            # Retry transport failures as well as HTTP errors.
+            # Exception hierarchy: CODE_NOTES.md#provider-retry-scope.
             last_error = exc
             _sleep_before_retry(attempt)
             continue
@@ -58,5 +55,5 @@ def request_with_retry(request: Callable[[], httpx.Response]) -> httpx.Response:
 
 
 def _sleep_before_retry(attempt: int) -> None:
-    """Sleep with exponential backoff before the next attempt (1s, 2s, 4s)."""
+    """Sleep 2**attempt seconds after a failed attempt, including the last one."""
     time.sleep(2**attempt)

@@ -8,8 +8,7 @@ vi.mock("../api/geocode", () => ({
   searchPlaces: vi.fn(),
 }));
 
-// a controllable promise -- lets a test resolve two in-flight requests in
-// whatever order it wants, independent of real network/timer speed
+/** Expose a resolver so tests choose the order in which requests finish. */
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((res) => {
@@ -20,11 +19,8 @@ function deferred<T>() {
 
 describe("PlaceSearch", () => {
   it("does not let a slower earlier search overwrite a faster later one", async () => {
-    // found via external audit (chunk 14c): clearing the debounce *timer*
-    // on a new keystroke doesn't cancel a request already in flight -- a
-    // slower "Denver" search resolving after a faster "Boulder" one used
-    // to overwrite Boulder's results with Denver's, even though Boulder
-    // was typed second and is what the input now shows.
+    // Resolve the newer query first; the older response must not replace it.
+    // Background: CODE_NOTES.md#debounced-search-a-cancelled-flag-in-the-effects-own-cleanup.
     const denver = deferred<Place[]>();
     const boulder = deferred<Place[]>();
     vi.mocked(searchPlaces).mockImplementation((query: string) => {
@@ -63,8 +59,7 @@ describe("PlaceSearch", () => {
     fireEvent.change(screen.getByPlaceholderText("Search a place..."), { target: { value: "Ouray" } });
 
     const result = await screen.findByText("Ouray, CO");
-    // NFR-14: a real <button>, not a <li onMouseDown> -- click fires for
-    // both mouse and keyboard (Enter/Space) activation (chunk 14c)
+    // Exercise result selection by click; keyboard behavior requires a separate browser check.
     fireEvent.click(result);
 
     expect(onSelect).toHaveBeenCalledWith({ label: "Ouray, CO", lat: 38.02, lon: -107.67 });

@@ -40,10 +40,7 @@
   border-top: none;
   max-height: 200px;
   overflow-y: auto;
-  /* Canvas/CanvasText: CSS system-color keywords that track the browser's
-     own light/dark choice -- this page has no theming system of its own
-     (color-scheme: light dark, no explicit body colors, see NOTES.md), so
-     a hardcoded background here would only be right in one mode */
+  /* System colors follow the browser's light/dark preference. */
   background: Canvas;
   color: CanvasText;
 }
@@ -182,8 +179,7 @@
   font-weight: 600;
 }
 
-/* FR-25: flags partial/interpolated forecast data next to a severity
-   label -- title attribute carries the real explanation on hover/focus */
+/* FR-25: mark partial/interpolated data; the span's title supplies a hover explanation. */
 .data-quality-flag {
   margin-left: 0.3rem;
   font-weight: 700;

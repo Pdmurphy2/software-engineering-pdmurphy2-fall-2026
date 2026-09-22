@@ -9,10 +9,8 @@ from app.main import app
 
 @pytest.fixture
 def client(db_session):
-    # Same rollback-based isolation as test_trips_api.py's client fixture,
-    # but with an https:// base_url -- otherwise the Secure session cookie
-    # never round-trips through httpx's cookie jar. Background:
-    # CODE_NOTES.md#why-the-auth-test-client-uses-an-https-base-url.
+    # Use rollback isolation and HTTPS so the test cookie jar resends Secure cookies.
+    # Background: CODE_NOTES.md#why-the-auth-test-client-uses-an-https-base-url.
     app.dependency_overrides[get_db] = lambda: db_session
     yield TestClient(app, base_url="https://testserver")
     app.dependency_overrides.clear()
@@ -111,9 +109,7 @@ def test_logout_without_a_session_is_unauthenticated(client):
 def test_logout_without_a_csrf_header_is_rejected(client):
     _register(client)
 
-    # a real session cookie is present (and would be sent automatically by
-    # a browser on a cross-site request too) -- only the header is missing,
-    # which is exactly the case CSRF protection exists for
+    # The session cookie alone is insufficient; this request omits the CSRF header.
     response = client.post("/api/v1/auth/logout")
 
     assert response.status_code == 403

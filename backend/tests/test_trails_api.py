@@ -9,9 +9,8 @@ from app.main import app
 
 @pytest.fixture
 def client(db_session):
-    # https:// base_url for the same reason as test_auth_api.py -- rating
-    # and favoriting need a real session, which needs the Secure cookie to
-    # round-trip. Background: CODE_NOTES.md#why-the-auth-test-client-uses-an-https-base-url.
+    # HTTPS lets the test cookie jar resend the Secure session cookie.
+    # Background: CODE_NOTES.md#why-the-auth-test-client-uses-an-https-base-url.
     app.dependency_overrides[get_db] = lambda: db_session
     yield TestClient(app, base_url="https://testserver")
     app.dependency_overrides.clear()
@@ -35,7 +34,7 @@ def test_fr61_list_trails_returns_the_seeded_catalog(client):
     response = client.get("/api/v1/trails")
 
     assert response.status_code == 200
-    names = {t["name"] for t in response.json()}
+    names = {trail["name"] for trail in response.json()}
     assert "Blue Lakes Trail #201" in names
     assert len(names) >= 5
 
@@ -44,7 +43,7 @@ def test_fr61_search_is_a_case_insensitive_substring_match(client):
     response = client.get("/api/v1/trails", params={"q": "blue lakes"})
 
     assert response.status_code == 200
-    names = {t["name"] for t in response.json()}
+    names = {trail["name"] for trail in response.json()}
     assert names == {"Blue Lakes Trail #201"}
 
 
@@ -161,7 +160,7 @@ def test_fr66_favoriting_makes_it_appear_in_me_favorites(client, blue_lakes_id):
 
     assert response.status_code == 204
     favorites = client.get("/api/v1/me/favorites").json()
-    assert any(t["id"] == str(blue_lakes_id) for t in favorites)
+    assert any(trail["id"] == str(blue_lakes_id) for trail in favorites)
 
 
 def test_fr66_unfavoriting_removes_it(client, blue_lakes_id):
@@ -172,7 +171,7 @@ def test_fr66_unfavoriting_removes_it(client, blue_lakes_id):
 
     assert response.status_code == 204
     favorites = client.get("/api/v1/me/favorites").json()
-    assert not any(t["id"] == str(blue_lakes_id) for t in favorites)
+    assert not any(trail["id"] == str(blue_lakes_id) for trail in favorites)
 
 
 def test_favoriting_twice_does_not_duplicate(client, blue_lakes_id):

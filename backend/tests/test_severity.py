@@ -2,14 +2,15 @@ from app.weather import severity
 
 
 def _slot(**overrides) -> dict:
-    base = {
+    """Build a clear weather code with optional measurements missing, then apply overrides."""
+    default_values = {
         "weather_code": 0,
         "wind_gust_kmh": None,
         "precip_rate_mm_h": None,
         "visibility_m": None,
         "temperature_c": None,
     }
-    return {**base, **overrides}
+    return {**default_values, **overrides}
 
 
 def test_fr22_clear_weather_code_is_severity_0():
@@ -49,9 +50,9 @@ def test_fr22_severity_is_the_max_of_every_matching_rule_not_the_first():
 def test_extreme_cold_escalates_hiking_severity_more_than_driving():
     # -20C (~-4F) is past both modes' <=0F band -- driving's only band is
     # severity 2, but hiking has a stricter <=0F band worth severity 3
-    cold = -20.0
-    assert severity.score(_slot(temperature_c=cold), mode="driving") == 2
-    assert severity.score(_slot(temperature_c=cold), mode="hiking") == 3
+    temperature_c = -20.0
+    assert severity.score(_slot(temperature_c=temperature_c), mode="driving") == 2
+    assert severity.score(_slot(temperature_c=temperature_c), mode="hiking") == 3
 
 
 def test_mild_temperature_does_not_trigger_any_band():

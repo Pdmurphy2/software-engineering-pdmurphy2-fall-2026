@@ -1,12 +1,9 @@
+/** Trip-planning requests and translation of HTTP error responses. */
 import type { PlanRequest, PlanResponse } from "./types";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
-// design.md §7.5: the backend's error body is {"error": {"code", "message"}},
-// wrapped by FastAPI in {"detail": ...}. A Pydantic validation failure
-// (422) doesn't follow that shape at all (FastAPI's own default format
-// instead) -- code/message fall back to something generic rather than
-// crash trying to read a shape that isn't there.
+/** API code/message for a failed plan; non-application errors use a generic HTTP message. */
 export class PlanTripError extends Error {
   code: string;
 
@@ -16,6 +13,14 @@ export class PlanTripError extends Error {
   }
 }
 
+/**
+ * Plan a trip via POST /trips/plan.
+ *
+ * @param request - Mode, origin/destination, departure time, and options.
+ * @returns The route, checkpoints, and weather for the planned trip.
+ * @throws {PlanTripError} If the server returns an unsuccessful HTTP status.
+ * Network and successful-response JSON parsing failures propagate without wrapping.
+ */
 export async function planTrip(request: PlanRequest): Promise<PlanResponse> {
   const response = await fetch(`${API_BASE_URL}/trips/plan`, {
     method: "POST",
@@ -26,6 +31,7 @@ export async function planTrip(request: PlanRequest): Promise<PlanResponse> {
   if (!response.ok) {
     let code = "UNKNOWN_ERROR";
     let message = `Request failed (${response.status})`;
+    // Application errors live under detail.error; validation errors may use a different shape.
     try {
       const body = await response.json();
       if (body?.detail?.error) {

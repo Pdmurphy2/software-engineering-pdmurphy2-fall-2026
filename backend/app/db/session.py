@@ -14,12 +14,15 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
 def get_db() -> Generator[Session, None, None]:
-    """FastAPI dependency that hands each request its own database session.
+    """Provide one session, committing on success and rolling back on exceptions.
 
-    Commits when the route handler returns normally -- so e.g. a new
-    forecast-cache row actually persists past the request, not just
-    within it -- rolls back if it raised, and always closes the session
-    either way.
+    The session is always closed after use.
+
+    Yields:
+        The request's database session, with automatic query-time flushing disabled.
+
+    Raises:
+        Exception: An exception from the request or commit is re-raised after rollback.
     """
     db = SessionLocal()
     try:

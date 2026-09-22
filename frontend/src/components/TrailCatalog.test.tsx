@@ -19,8 +19,7 @@ vi.mock("../api/trails", async (importOriginal) => {
   };
 });
 
-// a controllable promise -- lets a test resolve two in-flight requests in
-// whatever order it wants, independent of real network/timer speed
+/** Expose a resolver so tests choose the order in which requests finish. */
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((res) => {
@@ -44,6 +43,7 @@ const BLUE_LAKES: Trail = {
 const USER_A: UserOut = { id: "user-a", email: "a@example.com" };
 const USER_B: UserOut = { id: "user-b", email: "b@example.com" };
 
+/** Allow pending promise handlers and React updates to run before assertions. */
 async function flush() {
   await new Promise((r) => setTimeout(r, 0));
 }
@@ -55,12 +55,8 @@ describe("TrailCatalog", () => {
   });
 
   it("does not apply a delayed favorites response from a signed-out account to the new one", async () => {
-    // found via a fourth external-audit pass (chunk 14h): the effect that
-    // fetches listFavorites() for button-state had no cancellation guard.
-    // Account A's favorites (listing this trail as favorited) resolving
-    // AFTER account B has already signed in used to mark the trail
-    // favorited for B too -- and from there, B's next click would send
-    // unfavoriteTrail on a trail B never favorited.
+    // Account A's late favorites must not set account B's button state.
+    // Background: CODE_NOTES.md#account-switching-a-live-ref-for-handlers-a-cancelled-flag-for-effects.
     const favoritesForA = deferred<Trail[]>();
     const favoritesForB = deferred<Trail[]>();
     vi.mocked(listFavorites).mockImplementationOnce(() => favoritesForA.promise).mockImplementationOnce(() => favoritesForB.promise);
@@ -86,11 +82,7 @@ describe("TrailCatalog", () => {
   });
 
   it("does not apply a delayed rating response after the account that started it signs out", async () => {
-    // found via a third external-audit pass (chunk 14g): handleRate wrote
-    // its result unconditionally after awaiting rateTrail(), with no check
-    // that the signed-in account was still the one that started the
-    // request -- a slow rating from A could land after B signed in and
-    // show as B's "Your rating".
+    // A late rating must not become the new account's "Your rating".
     vi.mocked(listFavorites).mockResolvedValue([]);
     const rating = deferred<Trail>();
     vi.mocked(rateTrail).mockReturnValue(rating.promise);

@@ -1,3 +1,4 @@
+/** Optional account sign-in, registration, and logout controls. */
 import { useState } from "react";
 import { AuthError, login, logout, register } from "../api/auth";
 import type { UserOut } from "../api/authTypes";
@@ -7,10 +8,7 @@ interface AuthBarProps {
   onAuthChange: (user: UserOut | null) => void;
 }
 
-// Login/register form when signed out; identity + logout when signed in.
-// Kept separate from the trip form because an account is optional here
-// (design.md's TRIPS.user_id is nullable) -- planning a trip never
-// requires being logged in.
+/** Show credentials when signed out, or the account identity and logout when signed in. */
 export function AuthBar({ user, onAuthChange }: AuthBarProps) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
@@ -18,6 +16,7 @@ export function AuthBar({ user, onAuthChange }: AuthBarProps) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  /** Authenticate, report the account to the parent, and clear credentials on success. */
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -34,6 +33,7 @@ export function AuthBar({ user, onAuthChange }: AuthBarProps) {
     }
   }
 
+  /** End the browser session and notify the parent only after the request succeeds. */
   async function handleLogout() {
     setBusy(true);
     setError(null);
@@ -90,10 +90,7 @@ export function AuthBar({ user, onAuthChange }: AuthBarProps) {
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         required
-        // only register is actually constrained server-side
-        // (Field(min_length=8) on RegisterRequest) -- applying this to
-        // login too would wrongly block a real account whose password
-        // predates that rule
+        // Match registration's minimum; login must also accept existing shorter passwords.
         minLength={mode === "register" ? 8 : undefined}
       />
       <button type="submit" disabled={busy}>

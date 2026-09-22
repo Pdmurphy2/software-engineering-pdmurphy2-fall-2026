@@ -8,74 +8,68 @@ from app.weather import window
 
 FIXTURES = Path(__file__).parent / "fixtures"
 _BASE = datetime(2026, 9, 20, 0, 0, tzinfo=UTC)
-_NOW = datetime.now(UTC)  # a real "now" snapshot, used only for fetched_at defaults
+_NOW = datetime.now(UTC)  # Shared fetch-time snapshot for relative-horizon tests.
 _NOW_FLOOR = _NOW.replace(minute=(_NOW.minute // 15) * 15, second=0, microsecond=0)  # nearest 15-min mark at/before now
 
 
 def _forecast_at(slot_time: datetime) -> Forecast:
-    """A forecast covering exactly [slot_time-15min, slot_time, slot_time+15min],
-    all calm/clear -- for tests that need a real forecast near a specific
-    now-relative time rather than the fixed _BASE."""
-    times = [slot_time - timedelta(minutes=15), slot_time, slot_time + timedelta(minutes=15)]
-    n = len(times)
+    """Build three calm slots centered on slot_time, with _NOW as the fetch timestamp."""
+    slot_times = [slot_time - timedelta(minutes=15), slot_time, slot_time + timedelta(minutes=15)]
+    slot_count = len(slot_times)
     return Forecast(
         lat=39.5,
         lon=-106.0,
         elevation_m=2000.0,
-        times=times,
+        times=slot_times,
         series={
-            "weather_code": [0] * n,
-            "temperature_2m": [15.0] * n,
-            "precipitation": [0.0] * n,
-            "wind_gusts_10m": [10.0] * n,
-            "visibility": [20000.0] * n,
+            "weather_code": [0] * slot_count,
+            "temperature_2m": [15.0] * slot_count,
+            "precipitation": [0.0] * slot_count,
+            "wind_gusts_10m": [10.0] * slot_count,
+            "visibility": [20000.0] * slot_count,
         },
         fetched_at=_NOW,
     )
 
 
 def _forecast(overrides: dict[datetime, dict] | None = None, fetched_at: datetime | None = None) -> Forecast:
-    """A forecast covering _BASE-2h to _BASE+22h at 15-min resolution,
-    every slot defaulting to calm/clear, with specific slots overridden.
-    Indices near the start (i=-8..7, i.e. list index 0-15) are near
-    _BASE; a few tests hardcode those indices directly.
+    """Build a day of quarter-hour weather with optional per-slot replacements.
 
-    fetched_at defaults to "now" -- fine for every existing test here,
-    none of which check data_quality/forecast_fetched_at. Tests that do
-    (data_quality is NATIVE_15/INTERPOLATED based on *real* wall-clock
-    proximity to the slot, design.md §4.4) build their own times relative
-    to datetime.now(UTC) instead of the fixed _BASE, deliberately, so they
-    don't go wall-clock-fragile the way a fixed reference time would."""
-    times = [_BASE + timedelta(minutes=15 * i) for i in range(-8, 88)]
+    Args:
+        overrides: Timestamp to provider-variable/value replacements.
+        fetched_at: Retrieval time; defaults to the module's _NOW snapshot.
+
+    Returns:
+        Calm weather from _BASE minus two hours through _BASE plus 21h45m.
+        List index 8 is _BASE; quality depends on the slot's offset from fetched_at.
+    """
+    slot_times = [_BASE + timedelta(minutes=15 * slot_offset) for slot_offset in range(-8, 88)]
     series = {
-        "weather_code": [0] * len(times),
-        "temperature_2m": [15.0] * len(times),
-        "precipitation": [0.0] * len(times),
-        "wind_gusts_10m": [10.0] * len(times),
-        "visibility": [20000.0] * len(times),
+        "weather_code": [0] * len(slot_times),
+        "temperature_2m": [15.0] * len(slot_times),
+        "precipitation": [0.0] * len(slot_times),
+        "wind_gusts_10m": [10.0] * len(slot_times),
+        "visibility": [20000.0] * len(slot_times),
     }
-    for t, values in (overrides or {}).items():
-        i = times.index(t)
-        for key, value in values.items():
-            series[key][i] = value
+    for slot_time, values in (overrides or {}).items():
+        slot_index = slot_times.index(slot_time)
+        for variable, value in values.items():
+            series[variable][slot_index] = value
     return Forecast(
-        lat=39.5, lon=-106.0, elevation_m=2000.0, times=times, series=series, fetched_at=fetched_at or _NOW
+        lat=39.5, lon=-106.0, elevation_m=2000.0, times=slot_times, series=series, fetched_at=fetched_at or _NOW
     )
 
 
 def test_adr006_window_is_15_min_before_and_after_the_rounded_eta():
-    # 2:52 rounds to 2:45 (7 min away), not 3:00 (8 min away) -- corrects
-    # an earlier wrong explanation of this (see NOTES.md). The window
-    # should be 2:30/2:45/3:00, not 2:45/3:00/3:15.
+    # 14:52 rounds to 14:45; only the correct 14:30/14:45/15:00 window includes the storm.
     eta = _BASE.replace(hour=14, minute=52)
-    slot_230 = _BASE.replace(hour=14, minute=30)
-    forecast = _forecast({slot_230: {"weather_code": 95}})  # thunderstorm, only in the correct window
+    storm_at = _BASE.replace(hour=14, minute=30)
+    forecast = _forecast({storm_at: {"weather_code": 95}})  # thunderstorm, only in the correct window
 
     result = window.evaluate(eta, forecast, mode="driving")
 
-    # if the window were wrongly [2:45, 3:00, 3:15], this slot would be
-    # invisible and the result would stay Clear
-    assert result.worst_slot_at == slot_230
+    # Rounding forward to 15:00 would incorrectly miss the storm.
+    assert result.worst_slot_at == storm_at
     assert result.severity == 4
 
 
@@ -104,10 +98,7 @@ def test_no_forecast_is_unavailable_not_a_crash():
 
 
 def test_fr25_data_quality_is_native_within_the_horizon_interpolated_beyond_it():
-    # deliberately built relative to a real "now" snapshot, not the fixed
-    # _BASE -- data_quality depends on real wall-clock proximity to the
-    # slot (design.md §4.4), so a fixed reference time here would make
-    # this test wall-clock-fragile the same way a naive FR-4 check would
+    # Both forecasts share _NOW as fetched_at; compare slots inside and beyond its 48-hour horizon.
     near_eta = _NOW_FLOOR + timedelta(hours=1)
     far_eta = _NOW_FLOOR + timedelta(hours=72)  # beyond the 48h native horizon
 
@@ -158,7 +149,7 @@ def test_fr21_worst_of_the_three_slots_wins_regardless_of_position():
 
 def test_fr56_missing_weather_code_is_unknown_not_clear():
     forecast = _forecast()
-    forecast.series["weather_code"][8] = None  # the slot at _BASE (index 8: range(-8, 8))
+    forecast.series["weather_code"][8] = None  # _BASE is index 8 because the series starts two hours earlier.
 
     result = window.evaluate(_BASE, forecast, mode="driving")
 
@@ -169,7 +160,7 @@ def test_fr56_missing_weather_code_is_unknown_not_clear():
 
 
 def test_all_three_slots_unknown_returns_an_unknown_result():
-    forecast = _forecast()  # covers -8..+7 slots around _BASE
+    forecast = _forecast()  # Covers one day, starting two hours before _BASE.
     eta = _BASE + timedelta(days=3)  # nowhere near the forecast's covered range
 
     result = window.evaluate(eta, forecast, mode="driving")
@@ -203,7 +194,7 @@ def test_no_partial_data_flag_when_worst_is_already_severe():
     result = window.evaluate(_BASE, forecast, mode="driving")
 
     assert result.severity == 4
-    assert result.partial_data is False  # already severe -- the missing slot doesn't add information
+    assert result.partial_data is False  # Policy suppresses the partial-data flag at severity 2 and above.
 
 
 def test_precipitation_15min_sum_is_converted_to_an_hourly_rate():
@@ -217,8 +208,7 @@ def test_precipitation_15min_sum_is_converted_to_an_hourly_rate():
 
 
 def test_real_forecast_end_to_end_from_the_actual_open_meteo_response():
-    # chunk 2 route -> chunk 3 travel time -> chunk 4 checkpoint -> chunk 5
-    # forecast -> chunk 6 severity, all real data, no synthetic pieces
+    # Parse a recorded provider response and evaluate an ETA within its coverage.
     fixture = json.loads((FIXTURES / "open_meteo_single.json").read_text())
     forecast = open_meteo._parse_forecast((38.48, -107.88), fixture)
     eta = datetime(2026, 9, 19, 12, 0, tzinfo=UTC)  # within the fixture's real 2-day range

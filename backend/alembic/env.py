@@ -1,3 +1,5 @@
+"""Run migrations using the application settings and model metadata."""
+
 from logging.config import fileConfig
 
 from alembic import context
@@ -8,22 +10,18 @@ from app.db.models import Base
 
 config = context.config
 
-# read the DB URL from our own Settings instead of alembic.ini, so local
-# runs and the containerized api service use the same source of truth as
-# the app itself
+# Use the same database URL as the application, whether running locally or in Docker.
 config.set_main_option("sqlalchemy.url", settings.database_url)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# lets `alembic revision --autogenerate` diff the real models against the
-# database; migrations in this repo are still hand-written (simpler to
-# read and explain than trusting a diff), but this is what autogenerate
-# would need if that ever changes
+# Model metadata lets Alembic compare the schema when generating a migration.
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
+    """Render migration SQL without opening a database connection."""
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
@@ -36,6 +34,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    """Apply migrations in a transaction using a database connection."""
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",

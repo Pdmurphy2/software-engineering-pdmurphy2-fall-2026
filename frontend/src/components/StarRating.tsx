@@ -1,16 +1,16 @@
+/** Display a rounded average or a selectable whole-star rating. */
 interface StarRatingProps {
-  // the value to show filled -- an average (possibly fractional, rounded
-  // for display) or the signed-in user's own rating
+  // The value to show filled -- an average (possibly fractional, rounded
+  // for display) or the signed-in user's own rating.
   value: number | null;
-  // when provided, the stars become clickable and this fires with 1-5
+  // When provided, the stars become clickable and this fires with 1-5.
   onRate?: (stars: number) => void;
 }
 
-// One widget, two uses: read-only (no onRate -- shows a trail's average,
-// not interactive, not focusable) and interactive (onRate -- lets the
-// signed-in user set their own rating, using real <button>s so they're
-// keyboard-focusable and Enter/Space-activatable for free -- NFR-14,
-// found via external audit; the old <span onClick> version was mouse-only).
+/**
+ * Show five stars, rounding fractional values and leaving null unfilled.
+ * Supplying onRate makes the stars buttons that report a whole-star choice (NFR-14).
+ */
 export function StarRating({ value, onRate }: StarRatingProps) {
   const filledCount = value !== null ? Math.round(value) : 0;
   const stars = [1, 2, 3, 4, 5];

@@ -5,11 +5,7 @@ import { me } from "./api/auth";
 import { planTrip } from "./api/planTrip";
 import type { PlanResponse } from "./api/types";
 
-// App.tsx's own race-invalidation logic (handleSubmit's generation
-// counter) is what's under test here -- the child components below have
-// their own network calls and, in MapView's case, real Leaflet/DOM work
-// jsdom can't do meaningfully. Stubbing them out keeps this test focused
-// on App.tsx's own state machine instead of fighting unrelated plumbing.
+// Isolate App's submission state from child requests and Leaflet's browser rendering.
 vi.mock("./components/AuthBar", () => ({ AuthBar: () => null }));
 vi.mock("./components/TrailCatalog", () => ({ TrailCatalog: () => null }));
 vi.mock("./components/MapView", () => ({ MapView: () => null }));
@@ -18,15 +14,10 @@ vi.mock("./api/planTrip", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api/planTrip")>();
   return { ...actual, planTrip: vi.fn() };
 });
-// PlaceSearch itself is real (used twice, for origin/destination) and
-// fires its debounce effect on mount with query="" -- geocode.ts's own
-// `query.trim().length < 2` guard happens to skip the network call for an
-// empty query, but relying on that by accident is fragile: CONTRIBUTING.md
-// bans live API calls in tests outright, and a test that later types into
-// either field would hit the real backend with nothing mocking it. Mocked
-// explicitly instead of relying on the guard.
+// Keep PlaceSearch real but mock its network boundary, including for future query-typing tests.
 vi.mock("./api/geocode", () => ({ searchPlaces: vi.fn().mockResolvedValue([]) }));
 
+/** Expose a resolver so a test can choose when a pending request completes. */
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((res) => {
@@ -50,45 +41,38 @@ const A_PLAN_RESPONSE: PlanResponse = {
   checkpoints: [],
 };
 
+/** Let pending promise handlers and React updates run before checking the screen. */
 async function flush() {
   await new Promise((r) => setTimeout(r, 0));
 }
 
 describe("App", () => {
   it("discards a plan response for settings that changed while the request was in flight", async () => {
-    // found via a third external-audit pass (chunk 14g): mode/pace/
-    // departure/out-and-back changing mid-flight never invalidated the
-    // in-flight request at all -- the earlier generation-counter fix (#8)
-    // only ever covered catalog picks and map clicks. A response for the
-    // settings in place when submit was clicked could still land and
-    // display after the user had already changed them.
+    // Hold the response until after the form changes.
+    // Background: CODE_NOTES.md#a-multi-step-submission-a-shared-generation-counter.
     vi.mocked(me).mockResolvedValue(null);
     const inFlight = deferred<PlanResponse>();
     vi.mocked(planTrip).mockReturnValue(inFlight.promise);
 
     render(<App />);
 
-    // defaults (hiking, real origin/destination) are pre-filled -- submit
-    // immediately, no form-filling needed
+    // Submit the pre-filled hike without editing its endpoints.
     fireEvent.click(screen.getByRole("button", { name: "Plan trip" }));
     expect(planTrip).toHaveBeenCalledTimes(1);
 
-    // change mode while the first request is still in flight -- this
-    // should invalidate it (chunk 14g's fix, the one under test)
+    // Changing mode makes the pending hike response obsolete.
     fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "driving" } });
 
-    // the original (now-stale) request finally resolves
+    // Finish the original request after the form has changed.
     inFlight.resolve(A_PLAN_RESPONSE);
     await flush();
 
-    // must NOT be displayed -- the settings it was planned for no longer
-    // match what's in the form
+    // The old response must not display a timeline for the new settings.
     expect(screen.queryByText("Timeline")).not.toBeInTheDocument();
   });
 
   it("a plan response that arrives before anything changes IS displayed", async () => {
-    // control case: confirms the guard above doesn't block the ordinary,
-    // non-racing path
+    // Control case: a response for unchanged settings still displays normally.
     vi.mocked(me).mockResolvedValue(null);
     vi.mocked(planTrip).mockResolvedValue(A_PLAN_RESPONSE);
 

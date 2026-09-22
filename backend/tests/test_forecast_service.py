@@ -7,6 +7,7 @@ from app.weather import forecast_service
 
 
 def _fake_forecast(lat: float, lon: float) -> open_meteo.Forecast:
+    """Build a minimal serializable forecast for cache tests; it is not a full scoring fixture."""
     return open_meteo.Forecast(
         lat=lat,
         lon=lon,
@@ -18,89 +19,86 @@ def _fake_forecast(lat: float, lon: float) -> open_meteo.Forecast:
 
 
 def test_fr53_second_call_for_the_same_cell_hits_the_cache(monkeypatch, db_session):
-    calls = []
+    provider_calls = []
     monkeypatch.setattr(
         forecast_service.open_meteo,
         "get_forecasts",
-        lambda cells: calls.append(cells) or [_fake_forecast(*c) for c in cells],
+        lambda cells: provider_calls.append(cells) or [_fake_forecast(*cell) for cell in cells],
     )
 
     forecast_service.get_forecasts([(39.5, -106.0)], db_session)
     forecast_service.get_forecasts([(39.5, -106.0)], db_session)
 
-    assert len(calls) == 1  # the second call was served from cache, not fetched again
+    assert len(provider_calls) == 1  # the second call was served from cache, not fetched again
 
 
 def test_nearby_checkpoints_share_one_cell_and_one_fetch(monkeypatch, db_session):
-    calls = []
+    provider_calls = []
     monkeypatch.setattr(
         forecast_service.open_meteo,
         "get_forecasts",
-        lambda cells: calls.append(cells) or [_fake_forecast(*c) for c in cells],
+        lambda cells: provider_calls.append(cells) or [_fake_forecast(*cell) for cell in cells],
     )
 
     # ~0.4km apart, well inside one 0.02deg (~2km) cell
     result = forecast_service.get_forecasts([(39.500, -106.000), (39.503, -106.002)], db_session)
 
-    assert len(calls) == 1
-    assert len(calls[0]) == 1  # one cell requested, not two
+    assert len(provider_calls) == 1
+    assert len(provider_calls[0]) == 1  # one cell requested, not two
     assert len(result) == 2  # but every input coordinate still gets its own entry
 
 
 def test_expired_cache_entry_is_not_trusted(monkeypatch, db_session):
-    stale = ForecastCache(
+    expired_row = ForecastCache(
         cell_key="39.50,-106.00",
         source="open-meteo",
         series={"elevation_m": 1000.0, "time": ["2026-09-20T08:00:00+00:00"], "temperature_2m": [20.0]},
         fetched_at=datetime.now(UTC) - timedelta(hours=2),
         expires_at=datetime.now(UTC) - timedelta(hours=1),  # already expired
     )
-    db_session.merge(stale)
+    db_session.merge(expired_row)
     db_session.flush()  # make it visible to the query below, without committing
 
-    calls = []
+    provider_calls = []
     monkeypatch.setattr(
         forecast_service.open_meteo,
         "get_forecasts",
-        lambda cells: calls.append(cells) or [_fake_forecast(*c) for c in cells],
+        lambda cells: provider_calls.append(cells) or [_fake_forecast(*cell) for cell in cells],
     )
 
     forecast_service.get_forecasts([(39.5, -106.0)], db_session)
 
-    assert len(calls) == 1  # expired row wasn't trusted; refetched instead
+    assert len(provider_calls) == 1  # expired row wasn't trusted; refetched instead
 
 
 def test_every_input_coordinate_gets_a_result_even_when_cells_collide(monkeypatch, db_session):
     monkeypatch.setattr(
-        forecast_service.open_meteo, "get_forecasts", lambda cells: [_fake_forecast(*c) for c in cells]
+        forecast_service.open_meteo, "get_forecasts", lambda cells: [_fake_forecast(*cell) for cell in cells]
     )
 
-    coords = [(39.500, -106.000), (39.501, -106.001), (39.700, -106.500)]
-    result = forecast_service.get_forecasts(coords, db_session)
+    checkpoint_coords = [(39.500, -106.000), (39.501, -106.001), (39.700, -106.500)]
+    result = forecast_service.get_forecasts(checkpoint_coords, db_session)
 
-    assert set(result.keys()) == set(coords)
+    assert set(result.keys()) == set(checkpoint_coords)
 
 
 def test_fr28_a_cache_hit_reports_the_original_fetch_time_not_now(db_session):
-    # FR-28 is "the time the forecast was *retrieved*" -- a cache hit's
-    # whole point is that it wasn't just retrieved. If _deserialize used
-    # datetime.now() instead of the row's own fetched_at, every other test
-    # here would still pass and this would be silently wrong on the common
-    # path (once the cache is warm, most requests are cache hits).
-    original_fetch = datetime.now(UTC) - timedelta(minutes=20)
-    cached = ForecastCache(
+    # An older, still-valid row must retain its timestamp when read from cache (FR-28).
+    # Background: CODE_NOTES.md#forecast-caching.
+    original_fetched_at = datetime.now(UTC) - timedelta(minutes=20)
+    cached_row = ForecastCache(
         cell_key="39.50,-106.00",
         source="open-meteo",
         series={"elevation_m": 1000.0, "time": ["2026-09-20T08:00:00+00:00"], "temperature_2m": [20.0]},
-        fetched_at=original_fetch,
+        fetched_at=original_fetched_at,
         expires_at=datetime.now(UTC) + timedelta(minutes=40),  # still valid -- a real cache hit
     )
-    db_session.merge(cached)
+    db_session.merge(cached_row)
     db_session.flush()
 
     result = forecast_service.get_forecasts([(39.5, -106.0)], db_session)
 
-    assert result[(39.5, -106.0)].fetched_at == original_fetch  # not a fresh "now"
+    assert result[(39.5, -106.0)].fetched_at == original_fetched_at  # not a fresh "now"
 
 
 def test_provider_failure_degrades_to_none_instead_of_raising(monkeypatch, db_session):
@@ -118,7 +116,7 @@ def test_provider_failure_degrades_to_none_instead_of_raising(monkeypatch, db_se
 
 def test_provider_failure_does_not_affect_already_cached_cells(monkeypatch, db_session):
     monkeypatch.setattr(
-        forecast_service.open_meteo, "get_forecasts", lambda cells: [_fake_forecast(*c) for c in cells]
+        forecast_service.open_meteo, "get_forecasts", lambda cells: [_fake_forecast(*cell) for cell in cells]
     )
     forecast_service.get_forecasts([(39.5, -106.0)], db_session)  # warms the cache for this one cell
 

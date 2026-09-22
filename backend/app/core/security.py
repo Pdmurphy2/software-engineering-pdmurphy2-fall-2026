@@ -10,8 +10,7 @@ from argon2.exceptions import VerifyMismatchError
 
 from app.core.config import settings
 
-# A single hasher instance is fine to reuse across requests -- it's
-# stateless, just holds the (default, already-strong) Argon2id parameters.
+# Reuse the Argon2id hasher and its default parameters across requests.
 _hasher = PasswordHasher()
 
 _SESSION_LIFETIME = timedelta(days=7)  # design §10.
@@ -23,7 +22,16 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    """Check a plaintext password against a stored Argon2id hash."""
+    """Check a password against a stored Argon2id hash.
+
+    Returns:
+        True for a match, False for a password mismatch.
+
+    Raises:
+        argon2.exceptions.InvalidHashError: The stored hash is malformed.
+        argon2.exceptions.VerificationError: Verification fails for a reason
+            other than a password mismatch.
+    """
     try:
         return _hasher.verify(password_hash, password)
     except VerifyMismatchError:
@@ -42,11 +50,14 @@ def create_session_token(user_id: uuid.UUID) -> str:
 
 
 def decode_session_token(token: str) -> uuid.UUID | None:
-    """Decode a session JWT, or None if it's missing, expired, or invalid.
+    """Read the user UUID from a signed session token.
 
-    Every decode failure (bad signature, expired, malformed) is treated
-    the same -- "not logged in" -- since no route needs to explain *why*
-    authentication failed.
+    Args:
+        token: Encoded JWT from the session cookie.
+
+    Returns:
+        The subject UUID, or None for JWT validation failures, a missing subject,
+        or a subject string that cannot be parsed as a UUID.
     """
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
@@ -56,11 +67,8 @@ def decode_session_token(token: str) -> uuid.UUID | None:
 
 
 def create_csrf_token() -> str:
-    """Generate a random CSRF token for the double-submit cookie pattern (design §10).
+    """Generate an independent random token for the CSRF cookie/header pair.
 
-    Not tied to the session token at all -- just a random value the
-    frontend echoes back as a header. A cross-site attacker can trigger a
-    request that carries the cookie automatically, but can't read it to
-    also set a matching header.
+    Browser and cookie background: CODE_NOTES.md#browser-authentication-boundaries.
     """
     return secrets.token_urlsafe(32)

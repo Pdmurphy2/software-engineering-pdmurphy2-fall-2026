@@ -1032,11 +1032,15 @@ field -- can't really do one without the other.
   rating lower-bound miss earlier today).
 - **#11, myRatings cross-account leak**: `myRatings` is now cleared in the same effect that already
   resets `favoriteIds`/`view` on every `currentUser` change, not just cleared on unmount.
+<a id="frontend-stale-search"></a>
+
 - **#12, stale search responses**: both `PlaceSearch` and `TrailCatalog`'s debounced search effects
   now use a `cancelled` closure flag, set by the effect's own cleanup, so a slower earlier request
   can't overwrite a faster later one's results if it resolves after the newer request has already
   started. Clearing the debounce *timer* alone (the old code) doesn't cancel a request that's already
   in flight by the time a newer one starts.
+<a id="frontend-keyboard-accessibility"></a>
+
 - **#14, keyboard accessibility**: `PlaceSearch`'s results and `StarRating`'s interactive stars are
   now real `<button>`s instead of `<span onClick>`/`<li onMouseDown>`.
   Caught a real bug in my *own* first attempt at this fix, by advisor: the first version kept
@@ -1377,6 +1381,8 @@ combination would mean requesting well past 7 extra days for a case that's alrea
 
 Four real gaps found, all fixed this pass:
 
+<a id="frontend-stale-plan-response"></a>
+
 - **#8's invalidation was incomplete.** The generation-counter fix (chunk 14e) covered catalog picks
   and map clicks, but not the mode/pace/out-and-back/departure-time controls -- Codex reproduced
   each: change one while a plan is in flight, and the stale response for the old settings still lands
@@ -1389,6 +1395,8 @@ Four real gaps found, all fixed this pass:
   affect whichever leg is actually hiking, so a new `clearStaleHikingOptionsResult()` helper picks
   `clearStaleHikeResult()` when `mode === "driving"` (only the chained hike leg cares) or
   `clearStaleResult()` otherwise (mode itself is "hiking", so the primary plan *is* the hiking result).
+<a id="frontend-account-switch-mutation-race"></a>
+
 - **A second, separate stale-response race in `TrailCatalog.tsx`.** `handleRate`/`handleToggleFavorite`
   both `await` their mutation and then write results unconditionally -- no check that the signed-in
   account was still the one that started the request. Reproduced by Codex: account A rates a trail
@@ -1447,6 +1455,8 @@ out-and-back invalidation, the account-switch guard on rate/favorite mutations, 
 tooltip, and `data_quality` no longer drifting with evaluation time), plus the corrected hairpin fix.
 One real bug remained, and it's the *same class* as chunk 14g's #2 (the rate/favorite account-switch
 race), just on a different request in the same file that #2's fix didn't reach.
+
+<a id="frontend-account-switch-effect-race"></a>
 
 - **`TrailCatalog.tsx`'s `listFavorites()` effect had no cancellation guard at all** -- found by Codex,
   confirmed by direct inspection before touching anything: the `useEffect` keyed on `[currentUser]`
@@ -1815,3 +1825,116 @@ than leaving polluted data in the dev database, matching the same discipline chu
 time this project registered a real test account against a live server.
 
 This closes out "API/database modules." The frontend is the last item in the original queue.
+
+## 2026-09-22 (cont'd) — readability pass: frontend plumbing and components
+
+Pat committed everything so far as a single commit and said to continue. Last item in the queue:
+the frontend. Different shape from the Python passes -- JSDoc instead of Google docstrings, and no
+off-the-shelf AST-equivalence tool for TypeScript the way `ast` gives Python. Built one before
+starting: a small Node script using the `typescript` package's own compiler API
+(`ts.createSourceFile`), which -- usefully -- doesn't include comments as AST nodes at all (they're
+trivia attached separately), so a plain structural dump of two files' ASTs already ignores
+comment/JSDoc changes with no extra normalization needed. Validated it against both a comment-only
+change (correctly reports identical) and a deliberately-injected logic change (correctly reports the
+exact differing nodes) before trusting it for real. `App.tsx` at ~700 lines is the largest file in
+the project, so split the frontend into its own two sub-passes: plumbing (`lib/`, `api/`) plus every
+component except `App.tsx` first, `App.tsx` itself next.
+
+First sub-pass: `lib/cookies.ts`, `lib/datetime.ts`, `lib/units.ts`, `lib/severity.ts`,
+`api/types.ts`, `api/authTypes.ts`, `api/planTrip.ts`, `api/auth.ts`, `api/geocode.ts`,
+`api/trails.ts`, `components/AuthBar.tsx`, `components/MapView.tsx`, `components/PlaceSearch.tsx`,
+`components/StarRating.tsx`, `components/TrailCatalog.tsx`. Same restraint as the backend's unit
+converters: `units.ts`'s private `metersToFeet`/`kmToMiles`/etc. helpers stayed undocumented -- names
+and signatures already say everything. Response/type interfaces that mirror an already-documented
+backend schema (`PlanRequest`, `CheckpointWeather`, `UserOut`, etc.) got a one-line "mirrors X"
+JSDoc instead of restating every field a second time, same reasoning as the backend passes.
+
+`TrailCatalog.tsx` had the densest concentration of extended-history comments in the whole frontend
+-- five separate long narratives, several of them duplicated near-verbatim in `PlaceSearch.tsx` and
+referenced informally from other files ("same pattern as PlaceSearch"). Added a new `CODE_NOTES.md`
+topic, "Frontend request races," covering all four async-race shapes found across this project in one
+place: the debounced-search cancelled-flag pattern (`PlaceSearch` + `TrailCatalog`'s search effect),
+the multi-step-submission generation counter (`App.tsx`, referenced ahead of actually editing that
+file next), and the two account-switch idioms (`currentUserRef` for plain handlers vs. a cancelled
+flag for effects) with an explicit explanation of *why* they're different idioms on purpose, not
+inconsistency. A second new topic, "Keyboard accessibility," covers the `onClick`-not-`onMouseDown`
+story and the blur-close `relatedTarget` pattern, shared by `PlaceSearch` and `StarRating`. Added five
+new `NOTES.md` anchors at the original chunk 14c/14g/14h passages these all trace back to.
+
+Validation: 8 frontend tests passed before and after; `npm run build` clean; the new TS AST checker
+confirmed all 10 lib/api files and all 5 component files structurally identical to their pre-pass
+versions -- no false positives to chase down this time, since (unlike two of the Python files) nothing
+here needed a rename that could trip up the checker's lack of scope-awareness. Link-checker script
+(the same Python one, pointed at the new anchors) confirmed every new link resolves.
+
+`App.tsx` -- the actual orchestrator, and the largest file in the project -- is the final piece.
+
+## 2026-09-21 — readability pass: trip form and results
+
+Pat resumed with Codex after the usage limit cleared. Re-read the working tree and status before
+editing: Claude had completed the intervening backend passes and most frontend files, and had
+started `App.tsx`. Preserved that work and finished App plus its existing regression tests.
+
+`driveResult` also stored hiking-only plans, so renamed it to `primaryResult` and renamed the local
+request result to `primaryPlan`. Expanded `cp` to `checkpoint` and made the combined distance,
+duration, unknown-count, and severity-helper names descriptive. Public props, API fields, rendered
+text, calculations, and test assertions are unchanged. Short JSDoc and block comments explain the
+current flow; `CODE_NOTES.md` now preserves the longer default-route, parsing, map, and display
+explanations alongside the existing shared-counter explanation.
+
+Two documentation corrections mattered. MapView now separates map creation, drawing, and click
+listeners; an old comment still claimed changing the callback recreated the map. Also, an unavailable
+checkpoint can retain its forecast's retrieval timestamp when a forecast was fetched but has no
+usable slots at that ETA. Corrected the frontend explanation and the same mistaken statement in
+`window.evaluate`'s return docstring. No runtime changes were needed for either correction.
+
+Validation: 8 frontend tests passed before and after, the production build passed, and 123 backend
+tests passed using temporary containers and a disposable PostgreSQL database, removed afterward.
+The backend emitted two dependency deprecation warnings. Lint completed with one existing
+`TrailCatalog.tsx` state-in-effect warning. TypeScript syntax-tree comparisons against HEAD covered
+all 17 modified TS/TSX files, including Claude's preceding changes; only comments and the explicit
+App internal renames differ. App and its test were also compared with a snapshot taken at resumption.
+Python AST comparison confirmed the weather edit changes only a docstring. Checked 86 documentation
+references and whitespace errors. No live provider calls or real-browser verification this pass;
+Pat still needs to review the diff and confirm browser behavior. Nothing staged or committed.
+
+## 2026-09-21 — complete readability review by Codex
+
+Pat asked for the whole codebase to receive Codex's own review, including the files Claude handled
+while usage was exhausted. Took a new working-tree snapshot before editing so the existing draft
+could be preserved and this pass compared independently. Reviewed all application modules, tests,
+shared test builders, migration files, frontend clients/components/helpers, styles, and supporting
+startup/build configuration. The earlier planning modules and tests still read clearly and were
+left intact; a review does not require changing every file.
+
+The main remaining work was weather evaluation/caching, provider contracts, auth/API documentation,
+frontend map/catalog comments, and tests with stale historical explanations. Replaced ambiguous
+locals with names such as rounded_eta, known_slots, slot_index, precipitation_mm, matching_severities,
+provider_calls, and checkpoint. Function signatures, API/database fields, numerical rules, UI text,
+test assertions, dependency versions, and migration operations stayed unchanged. Shortened source
+comments while preserving useful background in CODE_NOTES.md, including trail-seed provenance and
+the difference between checkpoint-derived elevation gain and full-resolution geometry.
+
+Several comments needed correction, not just shortening: retry makes three attempts total and
+sleeps even after the final failure; cache rows record store time rather than copying the provider
+object's timestamp exactly; registration assigns its UUID before flush; zero coordinates pass range
+validation; weather quality uses fetch-relative time; the recorded-forecast test exercises parsing
+and evaluation rather than the whole routing pipeline. Cookie comments also overstated what
+HttpOnly/SameSite provide, and a CSS comment incorrectly promised focus access to a plain span's
+title. The new descriptions match current code and distinguish accepted limitations from guarantees.
+
+Verification caught an error in this pass: renaming a weather callback's body from s to slot left its
+lambda parameter unchanged. The first backend run failed 21 tests with the same NameError. The
+initial AST comparison normalized identifiers but did not check that they remained bound to the
+same scope. Added symbol-table checks, verified they reject the broken callback, completed its
+parameter rename, then reran the full suite successfully. This is why normalized syntax comparisons
+supplement tests rather than replacing them.
+
+Final checks: 123 backend tests passed using a disposable PostgreSQL database; the temporary
+containers were removed. All 8 frontend tests passed, npm run build passed with the same asset hashes,
+and lint reported only the existing TrailCatalog state-in-effect warning. The backend still emits
+two dependency deprecation warnings. Compared all 54 Python files with AST plus binding checks and
+separately checked named function signatures and class fields; all 22 TypeScript files compare
+structurally unchanged for this pass. CSS rules and requirement entries also match their baselines.
+All 129 code-note references resolve, and git diff --check is clean. No new live-provider or
+real-browser verification was claimed. Pat still reviews and commits; nothing staged or committed.

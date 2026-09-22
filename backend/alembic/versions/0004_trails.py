@@ -4,28 +4,8 @@ Revision ID: 0004
 Revises: 0003
 Create Date: 2026-09-21
 
-Trail catalog (design.md §3.11/§6/§7.6, ADR-021) -- a small, curated,
-DB-seeded set of real trails, not live external search. Every seeded row's
-trailhead/destination came from real OSM Overpass data (named trail ways,
-or named trailhead/landmark nodes where available -- not guessed), and
-every one was confirmed routable end-to-end through this app's own
-`/trips/plan` (hiking mode), with distance_m/elevation_gain_m taken
-directly from that real response, not estimated. Turn-by-turn instructions
-were spot-checked against ORS directly to confirm each route actually
-stays on the named trail (same methodology as ADR-018):
-  - Blue Lakes Trail #201: already the app's own default, ADR-012/018/019/020.
-  - Hanging Lake Trail: 100% "Hanging Lake Trail" the whole way.
-  - Royal Arch Trail: Chautauqua Trail -> Bluebell Hiking Trail -> Royal
-    Arch Trail -> Royal Arch (the real OSM-tagged viewpoint) -- zero streets.
-  - Maroon Lake -> West Maroon Trail: chains through real named junctions
-    (Maroon Lake Trail, Scenic Loop Trail, Maroon Bells Connector,
-    Maroon-Snowmass Trail) -- zero streets, matching ADR-018's original
-    finding for this trail.
-  - Montrose Riverway Trail: the one deliberately-imperfect case, kept for
-    realism -- genuinely spends real distance on named streets (Tributary
-    Street, North Maple Avenue, Riverbottom Drive), the same already-
-    documented in-town-routing limitation as ADR-017/018 (not a new
-    problem, not hidden -- this is why it isn't the app's one-click default).
+Curated trail catalog and fixed seed data (ADR-021).
+Seed provenance: CODE_NOTES.md#trail-seed-provenance.
 """
 from datetime import datetime, timezone
 
@@ -43,6 +23,7 @@ _SEEDED_AT = datetime(2026, 9, 21, tzinfo=timezone.utc)
 
 
 def upgrade() -> None:
+    """Create trail, rating, and favorite tables, then insert the fixed catalog."""
     op.create_table(
         "trails",
         sa.Column("id", UUID(as_uuid=True), primary_key=True),
@@ -70,9 +51,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     )
 
-    # a lightweight, migration-local table definition -- deliberately not
-    # importing app.db.models.Trail, so this migration stays correct even
-    # if that model changes shape later
+    # Freeze the seed table shape here so later ORM model changes do not alter this migration.
     trails = sa.table(
         "trails",
         sa.column("id", UUID(as_uuid=True)),
@@ -154,6 +133,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Drop dependent favorites and ratings before dropping the trail table."""
     op.drop_table("trail_favorites")
     op.drop_table("trail_ratings")
     op.drop_table("trails")

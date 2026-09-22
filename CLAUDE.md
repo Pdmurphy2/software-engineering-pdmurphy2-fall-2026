@@ -493,6 +493,48 @@ a repeat request was confirmed served from the database cache (see NOTES.md for 
 
 **"API/database modules" is now fully done.** The frontend is the last item in the original queue.
 
+- Readability pass: frontend plumbing and components (first half of the frontend, the last item in
+  the queue). Different shape from the Python passes — JSDoc instead of Google docstrings, and no
+  off-the-shelf AST-equivalence tool for TypeScript. Built one before starting: a small Node script
+  using the `typescript` compiler API (`ts.createSourceFile`) — comments aren't AST nodes in
+  TypeScript at all, so a plain structural dump already ignores comment/JSDoc changes with no extra
+  normalization needed. Validated against both a comment-only diff and a deliberately-injected logic
+  change before trusting it. `App.tsx` (~700 lines, the largest file in the project) got split into
+  its own sub-pass; this one covers `lib/`, `api/`, and every component except `App.tsx`.
+  `TrailCatalog.tsx` had the densest concentration of extended-history comments in the frontend, several
+  duplicated near-verbatim in `PlaceSearch.tsx` — consolidated into two new `CODE_NOTES.md` topics,
+  "Frontend request races" (all four async-race shapes this project has hit, including *why* the
+  account-switch fix uses two different idioms on purpose) and "Keyboard accessibility." 8 frontend
+  tests passed before and after; clean build; AST-clean on all 15 files; links verified. `App.tsx`
+  is the final piece.
+
+- Readability pass: trip form and results. Finished the partially edited `App.tsx` and its existing
+  tests after Pat resumed with Codex. Renamed `driveResult` to `primaryResult` because it also holds
+  hiking-only plans; clarified checkpoint and combined-total names. Added concise JSDoc and block
+  comments, and moved route history, coordinate-parsing background, map-effect history, and forecast
+  display details into `CODE_NOTES.md`. Corrected stale descriptions of map recreation and missing
+  forecast timestamps, including the matching `window.evaluate` return docstring. No behavior,
+  request/response fields, rendered text, or test assertions changed. All 8 frontend tests passed
+  before and after, the production build passed, and all 123 backend tests passed against a disposable
+  database. Syntax-tree comparisons covered all 17 currently modified TypeScript files (including
+  the preceding pass) and the Python docstring correction; documentation links resolve. Lint has
+  one existing `TrailCatalog` state-in-effect warning. This completes the module queue's first
+  readability pass; Pat's review and real-browser confirmation remain. Nothing staged or committed.
+
+- Full readability review by Codex: Pat requested a personal review of the entire codebase, including
+  Claude's intervening work. Reviewed backend modules/tests/migrations, frontend components/clients/
+  utilities/tests, styles, and supporting configuration. Kept the earlier planning pass intact;
+  tightened remaining weather/provider/API/frontend explanations and clarified local names and
+  shared test builders. Moved extended map, cookie, severity, and trail-seed explanations into
+  `CODE_NOTES.md`. Corrected inaccurate descriptions of retry counts/delays, cache timestamps, UUID
+  assignment, coordinate validation, cookie boundaries, and test coverage. No public signatures,
+  model/API fields, migration operations, dependencies, calculations, or assertions changed.
+  The final run passed all 123 backend tests and 8 frontend tests; the frontend build passed with
+  unchanged asset hashes. AST and binding comparisons covered 54 Python files; TypeScript comparisons
+  covered 22 files; CSS rules and dependency entries are unchanged. All 129 code-note references
+  resolve. One existing frontend lint warning and two backend dependency warnings remain. Browser
+  confirmation and Pat's review remain outstanding; all edits are unstaged and uncommitted.
+
 Not built: the stretch items (NWS alerts/fallback, elevation profile, refresh — cut first if the week
 runs short, requirements.md §1.4a). Register/login/logout (FR-38) is now built (chunk 9a); saved
 trips, preferences, account deletion, notifications, admin panel, rate limiting (NFR-11), and a worker

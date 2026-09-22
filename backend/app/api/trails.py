@@ -1,7 +1,6 @@
-"""GET/POST/DELETE /api/v1/trails/*, GET /api/v1/me/favorites
-(docs/design.md §7.6, ADR-021) -- a small curated trail catalog, not a
-live external search. Rating/favoriting reuse chunk 9's auth as-is:
-get_current_user + require_csrf, no new auth mechanism.
+"""Serve the curated trail catalog, ratings, and favorites (ADR-021).
+
+Mutations require a session and CSRF check; get_db commits or rolls back.
 """
 
 import uuid
@@ -42,13 +41,20 @@ class TrailOut(BaseModel):
 
 @router.get("/trails", response_model=list[TrailOut])
 def list_trails(q: str | None = None, db: Session = Depends(get_db)) -> list[TrailOut]:
-    """List catalog trails, optionally filtered by a case-insensitive name search."""
-    stmt = select(Trail)
+    """List trails alphabetically, with optional case-insensitive name filtering.
+
+    Args:
+        q: Optional SQL ILIKE search text; % and _ retain wildcard meanings.
+        db: Session used to load trails and aggregate their ratings.
+
+    Returns:
+        Matching trails with rating averages/counts, or an empty list.
+    """
+    statement = select(Trail)
     if q:
-        # A small curated catalog doesn't need real search infrastructure
-        # (ADR-021) -- a case-insensitive substring match on the name is enough.
-        stmt = stmt.where(Trail.name.ilike(f"%{q}%"))
-    trails = db.scalars(stmt.order_by(Trail.name)).all()
+        # Wrap the query to match anywhere in the name (ADR-021).
+        statement = statement.where(Trail.name.ilike(f"%{q}%"))
+    trails = db.scalars(statement.order_by(Trail.name)).all()
     return [_to_trail_out(trail, db) for trail in trails]
 
 
@@ -78,6 +84,7 @@ def rate_trail(
     """
     trail = _get_trail_or_404(trail_id, db)
 
+    # Update this user's existing rating or add their first one.
     existing = db.get(TrailRating, {"trail_id": trail_id, "user_id": user.id})
     if existing is not None:
         existing.stars = request.stars  # Re-rating replaces, never duplicates (FR-64).
@@ -87,6 +94,7 @@ def rate_trail(
                 trail_id=trail_id, user_id=user.id, stars=request.stars, created_at=datetime.now(timezone.utc)
             )
         )
+    # Make the write visible to the aggregate query with autoflush disabled.
     db.flush()
     return _to_trail_out(trail, db)
 
@@ -120,9 +128,8 @@ def favorite_trail(
     """
     _get_trail_or_404(trail_id, db)
 
-    # The dict form of db.get() for TrailFavorite's composite primary key
-    # (user_id, trail_id) is verified genuinely load-bearing, not just
-    # coincidentally passing. Background: CODE_NOTES.md#why-the-composite-pk-favoriterating-lookup-is-trustworthy.
+    # Both user and trail identify a favorite row.
+    # Regression history: CODE_NOTES.md#why-the-composite-pk-favoriterating-lookup-is-trustworthy.
 
     existing = db.get(TrailFavorite, {"user_id": user.id, "trail_id": trail_id})
     if existing is None:
@@ -147,13 +154,13 @@ def unfavorite_trail(
 @router.get("/me/favorites", response_model=list[TrailOut])
 def list_favorites(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[TrailOut]:
     """List the caller's favorited trails."""
-    stmt = (
+    statement = (
         select(Trail)
         .join(TrailFavorite, TrailFavorite.trail_id == Trail.id)
         .where(TrailFavorite.user_id == user.id)
         .order_by(Trail.name)
     )
-    trails = db.scalars(stmt).all()
+    trails = db.scalars(statement).all()
     return [_to_trail_out(trail, db) for trail in trails]
 
 
@@ -168,12 +175,8 @@ def _get_trail_or_404(trail_id: uuid.UUID, db: Session) -> Trail:
 
 
 def _to_trail_out(trail: Trail, db: Session) -> TrailOut:
-    """Build a TrailOut, computing the average rating on read.
-
-    Computed here rather than denormalized onto Trail -- see models.py's
-    TrailRating docstring for why.
-    """
-    avg_stars, count = db.execute(
+    """Build a trail response with its current rating average and count; unrated averages are None."""
+    average_stars, rating_count = db.execute(
         select(func.avg(TrailRating.stars), func.count(TrailRating.stars)).where(TrailRating.trail_id == trail.id)
     ).one()
     return TrailOut(
@@ -184,6 +187,6 @@ def _to_trail_out(trail: Trail, db: Session) -> TrailOut:
         destination=Point(lat=trail.destination_lat, lon=trail.destination_lon),
         distance_m=trail.distance_m,
         elevation_gain_m=trail.elevation_gain_m,
-        average_rating=float(avg_stars) if avg_stars is not None else None,
-        rating_count=count,
+        average_rating=float(average_stars) if average_stars is not None else None,
+        rating_count=rating_count,
     )

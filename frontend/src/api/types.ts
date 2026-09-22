@@ -1,7 +1,4 @@
-// Mirrors backend/app/api/schemas.py exactly -- if a field is renamed or
-// added there, it needs to change here too. No code generation for this
-// yet (design.md mentions generating from the OpenAPI schema; not built
-// this week), so it's a manual, deliberate mirror.
+/** Frontend request/response shapes, maintained alongside backend/app/api/schemas.py. */
 
 export type Mode = "driving" | "hiking";
 export type Pace = "slow" | "average" | "fast";
@@ -17,6 +14,7 @@ export interface PlanOptions {
   out_and_back: boolean;
 }
 
+/** POST /trips/plan's request body -- mirrors backend/app/api/schemas.py's PlanRequest. */
 export interface PlanRequest {
   mode: Mode;
   origin: Point;
@@ -25,6 +23,7 @@ export interface PlanRequest {
   options: PlanOptions;
 }
 
+/** Mirrors backend/app/api/schemas.py's CheckpointWeatherOut -- see that class for field meanings. */
 export interface CheckpointWeather {
   severity: number | null; // null = Unknown (FR-56), never treated as 0/Clear
   weather_code: number | null;
@@ -62,6 +61,7 @@ export interface Route {
   coordinates: [number, number][]; // [lon, lat] pairs, GeoJSON order
 }
 
+/** POST /trips/plan's response body -- mirrors backend/app/api/schemas.py's PlanResponse. */
 export interface PlanResponse {
   mode: Mode;
   summary: TripSummary;

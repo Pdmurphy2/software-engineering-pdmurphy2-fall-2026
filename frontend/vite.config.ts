@@ -2,7 +2,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// https://vite.dev/config/
+// Build React with Vite and run component tests in jsdom (no browser layout engine).
 export default defineConfig({
   plugins: [react()],
   test: {

@@ -1,3 +1,4 @@
+/** Catalog requests; HTTP failures become TrailsError, network/JSON failures propagate. */
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
 export interface TrailPoint {
@@ -26,6 +27,7 @@ export class TrailsError extends Error {
   }
 }
 
+/** Parse an application error or fall back to its HTTP status. */
 async function errorFrom(response: Response): Promise<TrailsError> {
   let code = "UNKNOWN_ERROR";
   let message = `Request failed (${response.status})`;
@@ -41,6 +43,7 @@ async function errorFrom(response: Response): Promise<TrailsError> {
   return new TrailsError(code, message);
 }
 
+/** List catalog trails, optionally filtered by a case-insensitive name search. */
 export async function listTrails(query?: string): Promise<Trail[]> {
   const url = query ? `${API_BASE_URL}/trails?q=${encodeURIComponent(query)}` : `${API_BASE_URL}/trails`;
   const response = await fetch(url);
@@ -48,12 +51,21 @@ export async function listTrails(query?: string): Promise<Trail[]> {
   return (await response.json()) as Trail[];
 }
 
+/** List the signed-in user's favorited trails. */
 export async function listFavorites(): Promise<Trail[]> {
   const response = await fetch(`${API_BASE_URL}/me/favorites`, { credentials: "include" });
   if (!response.ok) throw await errorFrom(response);
   return (await response.json()) as Trail[];
 }
 
+/**
+ * Replace the signed-in user's rating (FR-64).
+ * @param trailId Catalog trail UUID.
+ * @param stars Whole-star rating from 1 through 5.
+ * @param csrfToken Value read from the csrf_token cookie.
+ * @returns Updated trail details, including the aggregate rating.
+ * @throws {TrailsError} An unsuccessful HTTP response.
+ */
 export async function rateTrail(trailId: string, stars: number, csrfToken: string): Promise<Trail> {
   const response = await fetch(`${API_BASE_URL}/trails/${trailId}/rating`, {
     method: "POST",
@@ -65,6 +77,7 @@ export async function rateTrail(trailId: string, stars: number, csrfToken: strin
   return (await response.json()) as Trail;
 }
 
+/** Favorite a trail for the caller (idempotent -- favoriting twice is a no-op). */
 export async function favoriteTrail(trailId: string, csrfToken: string): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/trails/${trailId}/favorite`, {
     method: "POST",
@@ -74,6 +87,7 @@ export async function favoriteTrail(trailId: string, csrfToken: string): Promise
   if (!response.ok) throw await errorFrom(response);
 }
 
+/** Remove a trail from the caller's favorites, if it's there. */
 export async function unfavoriteTrail(trailId: string, csrfToken: string): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/trails/${trailId}/favorite`, {
     method: "DELETE",

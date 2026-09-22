@@ -5,8 +5,7 @@ Revises:
 Create Date: 2026-09-19
 
 Proves the migration tooling runs end to end against the real database.
-No tables yet — those arrive in whichever chunk first needs to persist
-something (see docs/decisions.md ADR-011).
+This baseline contains no tables; later revisions add them (ADR-011).
 """
 from alembic import op
 import sqlalchemy as sa
@@ -19,8 +18,10 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Retain the empty baseline without changing the schema."""
     pass
 
 
 def downgrade() -> None:
+    """Retain the empty baseline without changing the schema."""
     pass
