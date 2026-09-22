@@ -16,8 +16,9 @@ from tests.factories import (
 
 
 def _mock_clear_forecasts(monkeypatch):
+    """Replace the provider call with clear forecasts for each requested cell."""
     monkeypatch.setattr(
-        forecast_service.open_meteo, "get_forecasts", lambda cells: [clear_forecast(*c) for c in cells]
+        forecast_service.open_meteo, "get_forecasts", lambda cells: [clear_forecast(*cell) for cell in cells]
     )
 
 
@@ -62,9 +63,11 @@ def test_worst_checkpoint_is_identified_by_max_severity(monkeypatch, db_session)
     )
 
     assert result.worst_severity == 4
-    worst_cp = next(cp for cp in result.checkpoints if cp.seq == result.worst_checkpoint_seq)
-    assert worst_cp.weather.severity == 4
-    assert any(cp.weather.severity == 0 for cp in result.checkpoints)  # not everything was severe
+    worst_checkpoint = next(
+        checkpoint for checkpoint in result.checkpoints if checkpoint.seq == result.worst_checkpoint_seq
+    )
+    assert worst_checkpoint.weather.severity == 4
+    assert any(checkpoint.weather.severity == 0 for checkpoint in result.checkpoints)  # Other cells remain clear.
 
 
 def test_driving_uses_ors_duration_directly_not_tobler(monkeypatch, db_session):
@@ -103,7 +106,7 @@ def test_route_not_found_propagates_unhandled(monkeypatch, db_session):
 
 
 def test_fr7_hiking_route_over_50km_is_rejected(monkeypatch, db_session):
-    # ~1 degree of latitude is ~111km, comfortably over the 50km limit
+    # One degree of latitude is about 111 km, comfortably over the 50 km limit.
     long_route = ors.Route(
         geometry=[(-107.0, 38.0, 100.0), (-107.0, 39.0, 100.0)], distance_m=0.0, duration_s=0.0, steps=[]
     )
@@ -122,13 +125,8 @@ def test_fr7_hiking_route_over_50km_is_rejected(monkeypatch, db_session):
 
 
 def test_fr7_driving_route_over_12_hours_is_rejected(monkeypatch, db_session):
-    # found via external audit: only hiking's 50km cap was actually
-    # enforced -- driving's 12-hour cap was marked "Built" in
-    # requirements.md but never implemented (trip_planner.py's own
-    # comment already admitted this). A single step covering the whole
-    # (short) geometry, given a 13-hour duration directly, is the
-    # cheapest way to construct "a driving route over 12 hours" without
-    # needing a genuinely huge geometry.
+    # Give one short step a 13-hour duration to exercise the time limit directly.
+    # Bug history: CODE_NOTES.md#trip-planning-order.
     long_route = ors.Route(
         geometry=[(-107.0, 38.0, None), (-107.0, 38.01, None)],
         distance_m=1000.0,
@@ -179,23 +177,22 @@ def test_unknown_checkpoints_are_counted_when_forecast_lacks_coverage(monkeypatc
     monkeypatch.setattr(trip_planner.ors, "get_route", lambda **kwargs: long_hiking_route())
 
     def short_forecast(cells):
-        # only covers -15..+15 min around departure -- later checkpoints
-        # (45+ min out, on a ~60 min route) fall outside this and should
-        # come back Unknown
-        times = forecast_times(start_offset_min=-15, end_offset_min=30)
-        n = len(times)
+        # Cover only 15 minutes before through 15 minutes after departure.
+        # Later checkpoints should have unknown weather.
+        slot_times = forecast_times(start_offset_min=-15, end_offset_min=30)
+        slot_count = len(slot_times)
         return [
             Forecast(
                 lat=lat,
                 lon=lon,
                 elevation_m=2000.0,
-                times=times,
+                times=slot_times,
                 series={
-                    "weather_code": [0] * n,
-                    "temperature_2m": [15.0] * n,
-                    "precipitation": [0.0] * n,
-                    "wind_gusts_10m": [10.0] * n,
-                    "visibility": [20000.0] * n,
+                    "weather_code": [0] * slot_count,
+                    "temperature_2m": [15.0] * slot_count,
+                    "precipitation": [0.0] * slot_count,
+                    "wind_gusts_10m": [10.0] * slot_count,
+                    "visibility": [20000.0] * slot_count,
                 },
                 fetched_at=datetime.now(UTC),
             )

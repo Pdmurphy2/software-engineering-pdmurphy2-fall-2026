@@ -1,11 +1,7 @@
-"""Driving travel time: distribute ORS's own step durations across their
-geometry segments by length (docs/design.md §4.1).
+"""Distribute provider driving durations across route points by distance.
 
-Unlike hiking, ORS's driving duration IS trusted (ADR-002/ADR-003) — it
-already accounts for road type and speed limits. This just fills in a
-time at every geometry vertex, not only at the start of each step, so
-checkpoints (next chunk) can be placed anywhere along the route, not only
-at step boundaries.
+Keeps the provider's driving estimates (docs/design.md §4.1, ADR-002/003).
+Examples: CODE_NOTES.md#driving-durations-and-distances.
 """
 
 from app.planning.geo import haversine_km
@@ -15,28 +11,42 @@ from app.providers.ors import Step
 def cumulative_times(
     geometry: list[tuple[float, float, float | None]], steps: list[Step]
 ) -> list[float]:
-    """Seconds elapsed at each point in `geometry`; result[0] is always 0.0.
+    """Calculate elapsed driving seconds at each route point.
 
-    geometry/steps: from a driving Route (app.providers.ors) — steps'
-    way_points index into this same geometry.
+    Args:
+        geometry: Route points as (longitude, latitude, elevation_m), in
+            travel order. Coordinates are degrees; elevation is ignored.
+        steps: Provider instructions in travel order, with durations in
+            seconds and way_points indexing into this same geometry.
+
+    Returns:
+        Cumulative seconds aligned with the route points, starting at 0.0.
+        Each step's duration is shared by its segments in proportion to
+        their horizontal lengths. Empty geometry with no steps returns [].
     """
+    # Start every route point at zero; each step fills its covered points.
     cumulative_seconds = [0.0] * len(geometry)
 
     for step in steps:
-        start, end = step.way_points
-        segment_lengths = [
-            haversine_km(geometry[i][0], geometry[i][1], geometry[i + 1][0], geometry[i + 1][1])
-            for i in range(start, end)
+        # Measure the segments between the step's starting and ending points.
+        start_index, end_index = step.way_points
+        segment_lengths_km = [
+            haversine_km(
+                geometry[point_index][0], geometry[point_index][1],
+                geometry[point_index + 1][0], geometry[point_index + 1][1],
+            )
+            for point_index in range(start_index, end_index)
         ]
-        total_length = sum(segment_lengths)
+        step_distance_km = sum(segment_lengths_km)
 
-        elapsed = cumulative_seconds[start]
-        for i, length in enumerate(segment_lengths):
-            # a zero-length step (e.g. "continue" with no distance) would
-            # otherwise divide by zero — put its whole duration on the
-            # first segment instead
-            share = (length / total_length) if total_length > 0 else float(i == 0)
-            elapsed += step.duration_s * share
-            cumulative_seconds[start + 1 + i] = elapsed
+        # Continue from the step's start time and add each segment's share.
+        elapsed_seconds = cumulative_seconds[start_index]
+        for segment_offset, segment_length_km in enumerate(segment_lengths_km):
+            # If all segments have zero length, give the first the full duration.
+            duration_fraction = (
+                (segment_length_km / step_distance_km) if step_distance_km > 0 else float(segment_offset == 0)
+            )
+            elapsed_seconds += step.duration_s * duration_fraction
+            cumulative_seconds[start_index + 1 + segment_offset] = elapsed_seconds
 
     return cumulative_seconds

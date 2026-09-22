@@ -22,14 +22,63 @@ Pat owns the structure and has final say on every decision. Claude authors and a
 Claude writes is a draft until Pat has read it and understands it — not just accepted it, understood
 it. The test for a change is not "does it work," it's "can Pat explain why this line is here."
 
-## Comments — this repo's rule, not the field guide's
+## Readability and documentation
 
-The field guide says comment only the *why* and match the file's existing density. **This repo does
-it differently, on purpose:** each logical block gets a short comment (one or two lines) stating what
-the block does, and inline comments where a specific line is genuinely non-obvious. Reason: Pat is
-studying this code to narrate it from memory, and a block-level label is a faster index for that than
-having to re-derive intent from the code alone. Keep it tight — a comment is a landmark, not a
-paraphrase of every line, and it still doesn't replace naming things clearly.
+Write for someone with basic programming knowledge who is learning this project. Pat should be able
+to follow the current behavior from the code and its nearby explanations. This section is the
+project's authoritative readability standard.
+
+### Function and module documentation
+
+- Give modules a short description of their responsibility. Document substantial functions with
+  [Google-style Python docstrings](https://google.github.io/styleguide/pyguide.html#383-functions-and-methods):
+  a summary, then `Args:`, `Returns:` (or `Yields:`), and `Raises:` where applicable. Use equivalent
+  JSDoc comments (`@param`, `@returns`, `@throws`) for TypeScript functions that need explanation.
+- Explain each argument's meaning, units, coordinate order, accepted values, and relevant defaults.
+  Describe the result's structure and what empty or missing values mean. Type hints already carry
+  types; the prose should add meaning.
+- Document side effects and exceptions callers need to understand, including relevant errors passed
+  through from other functions. Check the implementation before describing a guarantee or exception.
+- Keep simple helpers to a short docstring when their name and signature already explain the rest.
+  Omit sections that add nothing; descriptive test names and short setup comments usually suffice
+  for tests. Explain data classes and their fields where names and types leave important ambiguity.
+
+### Block and inline comments
+
+The field guide emphasizes comments about *why*. This project also uses short descriptions of what
+each logical block does, so Pat can scan the steps when studying or narrating the code.
+
+- Start meaningful blocks with a brief description, normally one or two lines. Add the reason when
+  it helps explain a boundary condition, calculation, or design constraint.
+- Use inline comments for details that would otherwise be hard to infer. Explain unfamiliar units
+  or concepts in plain language when they first matter.
+- Keep the explanation needed to understand the current behavior beside the code. Longer explanations
+  are appropriate for difficult logic, but move extended bug history and worked examples into
+  `CODE_NOTES.md`, with a link to the relevant section. Source comments use paths relative to the
+  repository root, for example `CODE_NOTES.md#hiking-slope-windows`.
+- Remove stale references such as "next chunk" and audit-pass numbers from code comments. Preserve
+  useful requirement IDs and ADR references where they explain the behavior.
+
+### Names and flow
+
+- Name functions for their action or result and variables for their role. Prefer `checkpoint` over
+  an unclear abbreviation; include units such as `_m` or `_seconds` where confusion is possible.
+  Use names that stay accurate across every supported mode.
+- Keep expressions and control flow easy to follow. Introduce an intermediate value when it makes a
+  calculation clearer; avoid unnecessary helpers or abstractions. Propose structural changes first.
+- In a readability pass, preserve behavior, public signatures, API fields, and database names. Update
+  every reference when renaming an internal identifier, and run the relevant existing checks.
+
+### Where longer explanations belong
+
+- `CODE_NOTES.md`: a reference organized by code topic, with worked examples, bug explanations, and
+  links to the implementation and regression tests. Keep section anchors stable and update the
+  explanation when behavior changes.
+- `NOTES.md`: the dated development journal, including discoveries and the record of each work chunk.
+- `docs/decisions.md`: significant engineering decisions and their alternatives.
+
+Link to an existing explanation when it already covers the subject. Preserve useful background when
+shortening source comments; reading an external note should be optional for understanding the code.
 
 ## Scope discipline
 

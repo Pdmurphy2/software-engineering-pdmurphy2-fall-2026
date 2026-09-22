@@ -1,9 +1,7 @@
-"""Tobler's hiking function: hiking speed from slope (docs/design.md §4.2).
+"""Estimate hiking time from route geometry, elevation, and walking pace.
 
-Ignores ORS's own hiking duration entirely (ADR-004) — this is the whole
-reason hiking is trustworthy here when the instructor didn't trust an
-API's hiking-time estimate. Only inputs are geometry and elevation, both
-of which we already have from the ORS adapter (chunk 2).
+Uses Tobler's slope-based speed formula (docs/design.md §4.2, ADR-004).
+Background and regression examples: CODE_NOTES.md#hiking-slope-windows.
 """
 
 import math
@@ -12,107 +10,111 @@ from app.planning.geo import haversine_km
 
 _PACE_FACTORS = {"slow": 0.8, "average": 1.0, "fast": 1.2}
 
-_MIN_SPEED_KMH = 0.5  # floor, so extreme terrain gives a slow answer, not an infinite one
-_SLOPE_CLAMP = 1.0  # ±45°; steeper than this is measurement noise, not real trail
-_MIN_SEGMENT_M = 5.0  # shorter than this and slope is dominated by GPS/DEM noise
-_SMOOTHING_WINDOW = 5  # points, centered, before computing any slopes
+_MIN_SPEED_KMH = 0.5  # Keep estimates finite even on very steep terrain.
+_SLOPE_CLAMP = 1.0  # Limit the modeled grade to ±100% (±45 degrees).
+_MIN_SEGMENT_M = 5.0  # Group shorter segments to reduce elevation-noise effects on slope.
+_SMOOTHING_WINDOW = 5  # Number of points in the centered elevation average.
 
 
 def cumulative_times(
     geometry: list[tuple[float, float, float | None]], pace: str = "average"
 ) -> list[float]:
-    """Seconds elapsed at each point in `geometry`; result[0] is always 0.0.
+    """Estimate elapsed hiking seconds at each route point.
 
-    geometry: (lon, lat, elevation_m) triples in travel order, e.g. from
-    app.providers.ors.Route.geometry. One output value per input point —
-    the checkpoint generator (next chunk) needs that alignment to
-    interpolate a location between two consecutive vertices.
+    Missing elevations may be filled by smoothing nearby known values.
+    A slope window with a missing endpoint after smoothing is treated as flat.
+
+    Args:
+        geometry: Route points as (longitude, latitude, elevation_m) in travel
+            order. Coordinates are degrees; missing elevations are None.
+        pace: Walking pace: "slow", "average" (the default), or "fast".
+
+    Returns:
+        One cumulative time in seconds per input point, starting at 0.0.
+        An empty route returns []; a single point returns [0.0].
+
+    Raises:
+        KeyError: The route has at least two points and pace is unsupported.
     """
+    # A route with no segments has no elapsed travel time.
     if len(geometry) < 2:
         return [0.0] * len(geometry)
 
+    # Select the pace adjustment and smooth elevation before measuring slopes.
     pace_factor = _PACE_FACTORS[pace]
-    elevations = _smooth_elevations([point[2] for point in geometry])
+    smoothed_elevations = _smooth_elevations([point[2] for point in geometry])
 
+    # Each segment is identified by its ending point; the first ends at index 1.
     cumulative_seconds = [0.0]
-    i = 1
-    while i < len(geometry):
-        # extend the window forward until it's wide enough for its own
-        # slope to mean anything, rather than borrowing a stale slope from
-        # wherever the last "long enough" segment happened to be. Real bug
-        # found via external audit: a whole run of sub-5m segments (dense
-        # OSM vertices, e.g. on a switchback) used to inherit whatever
-        # slope preceded the run -- 0.0 if the run started at the very
-        # first point -- silently ignoring the real elevation change
-        # happening across it. This measures that change directly instead.
-        #
-        # Second bug, found by a later audit pass: "wide enough" and the
-        # slope itself must both be measured along the actual PATH walked
-        # through the window, not the straight-line (haversine) distance
-        # between the window's start and end points. Those two distances
-        # only coincide on a straight segment -- on a bend or hairpin, the
-        # endpoints sit much closer together than the path connecting them,
-        # so the same real elevation change over that shorter apparent
-        # distance reads as an artificially steep slope. Fixed by
-        # accumulating each sub-segment's own length as the window
-        # extends, and reusing those exact lengths below instead of
-        # recomputing them.
-        j = i
-        lon_prev, lat_prev, _ = geometry[i - 1]
-        path_km = 0.0
+    segment_end_index = 1
+    while segment_end_index < len(geometry):
+        # Group segments until the walked distance reaches 5 m or the route ends.
+        # Sum their lengths so a bend cannot make the slope look artificially steep.
+        window_end_index = segment_end_index
+        previous_lon, previous_lat, _ = geometry[segment_end_index - 1]
+        window_distance_km = 0.0
         segment_lengths_km: list[float] = []
         while True:
-            lon_cur, lat_cur, _ = geometry[j]
-            step_km = haversine_km(lon_prev, lat_prev, lon_cur, lat_cur)
-            path_km += step_km
-            segment_lengths_km.append(step_km)
-            if path_km * 1000 >= _MIN_SEGMENT_M or j == len(geometry) - 1:
+            current_lon, current_lat, _ = geometry[window_end_index]
+            segment_distance_km = haversine_km(previous_lon, previous_lat, current_lon, current_lat)
+            window_distance_km += segment_distance_km
+            segment_lengths_km.append(segment_distance_km)
+            if window_distance_km * 1000 >= _MIN_SEGMENT_M or window_end_index == len(geometry) - 1:
                 break
-            lon_prev, lat_prev = lon_cur, lat_cur
-            j += 1
+            previous_lon, previous_lat = current_lon, current_lat
+            window_end_index += 1
 
-        elev1, elev2 = elevations[i - 1], elevations[j]
-        if elev1 is None or elev2 is None or path_km == 0:
-            slope = 0.0  # missing elevation, or a zero-length window: treat as flat (US-11)
+        # Measure grade across the window, using meters for both rise and run.
+        start_elevation_m, end_elevation_m = (
+            smoothed_elevations[segment_end_index - 1],
+            smoothed_elevations[window_end_index],
+        )
+        if start_elevation_m is None or end_elevation_m is None or window_distance_km == 0:
+            slope = 0.0  # Missing endpoint elevation or zero distance: treat as flat (US-11).
         else:
-            slope = (elev2 - elev1) / (path_km * 1000)
+            slope = (end_elevation_m - start_elevation_m) / (window_distance_km * 1000)
             slope = max(-_SLOPE_CLAMP, min(_SLOPE_CLAMP, slope))
 
-        # Tobler's hiking function. Peak speed is at slope = -0.05 (a
-        # gentle downhill), not slope = 0 (flat) — that's what the +0.05
-        # is for, and it matches how people actually hike.
+        # Convert grade to speed, adjusted for pace and bounded by the speed floor.
+        # The +0.05 offset puts the model's fastest speed at a gentle downhill grade.
         speed_kmh = 6 * math.exp(-3.5 * abs(slope + 0.05)) * pace_factor
         speed_kmh = max(speed_kmh, _MIN_SPEED_KMH)
 
-        # this run's slope applies to every sub-segment inside it, each at
-        # its own real path length (already measured above, while the
-        # window was extending) -- one output value per input point is
-        # still required (the checkpoint generator interpolates between
-        # consecutive geometry points), just no longer computed from a
-        # borrowed slope or a straight-line shortcut across a bend
-        for step_km in segment_lengths_km:
-            segment_hours = step_km / speed_kmh
-            cumulative_seconds.append(cumulative_seconds[-1] + segment_hours * 3600)
+        # Share the window's speed while keeping one time per route point.
+        # Checkpoint interpolation depends on this alignment with the geometry.
+        for segment_distance_km in segment_lengths_km:
+            segment_duration_hours = segment_distance_km / speed_kmh
+            cumulative_seconds.append(cumulative_seconds[-1] + segment_duration_hours * 3600)
 
-        i = j + 1
+        segment_end_index = window_end_index + 1
 
     return cumulative_seconds
 
 
 def _smooth_elevations(elevations: list[float | None]) -> list[float | None]:
-    """Centered moving average, window of 5, to reduce DEM noise before
-    computing any slope. None values are excluded from the average, not
-    treated as 0.
+    """Average nearby elevations to reduce noise before measuring slope.
 
-    Skipped entirely on routes shorter than the window: the "neighborhood"
-    would cover the whole route, averaging distinct points together and
-    erasing real elevation change instead of just filtering noise."""
+    Args:
+        elevations: Elevations in meters, in travel order; None means missing.
+
+    Returns:
+        A new list of the same length, averaging known values in each centered
+        five-point neighborhood, clipped at the route ends. A neighborhood
+        with no known values stays None. Lists shorter than five are copied
+        without averaging to preserve elevation changes on short routes.
+    """
+    # Avoid averaging most of a short route together and erasing its climb.
     if len(elevations) < _SMOOTHING_WINDOW:
         return list(elevations)
 
-    half = _SMOOTHING_WINDOW // 2
-    smoothed = []
-    for i in range(len(elevations)):
-        window = [e for e in elevations[max(0, i - half) : i + half + 1] if e is not None]
-        smoothed.append(sum(window) / len(window) if window else None)
-    return smoothed
+    # Average each point's known neighbors; missing values do not count as zero.
+    half_window_size = _SMOOTHING_WINDOW // 2
+    smoothed_elevations = []
+    for point_index in range(len(elevations)):
+        known_elevations = [
+            elevation
+            for elevation in elevations[max(0, point_index - half_window_size) : point_index + half_window_size + 1]
+            if elevation is not None
+        ]
+        smoothed_elevations.append(sum(known_elevations) / len(known_elevations) if known_elevations else None)
+    return smoothed_elevations

@@ -1,9 +1,6 @@
-"""Checkpoint generation: turn a route + its cumulative travel times into
-checkpoints every 15 minutes, plus the destination (docs/design.md §4.3).
+"""Place checkpoints along a timed driving or hiking route (design §4.3).
 
-Works the same for driving and hiking — it only cares about geometry and
-a cumulative_times array, and both travel-time models produce that same
-shape (chunk 3/3b).
+Scheduling and interpolation examples: CODE_NOTES.md#checkpoint-placement.
 """
 
 import bisect
@@ -13,19 +10,20 @@ from datetime import datetime, timedelta
 from app.planning.geo import cumulative_distances_m
 
 _DEFAULT_INTERVAL_S = 15 * 60
-_NEAR_DUPLICATE_S = 2 * 60  # design.md §4.3: merge a checkpoint this close to the destination
-_SAFETY_MAX_TARGETS = 500  # not the real FR-7/FR-19 business limit — just a guard against a
-# runaway loop if bad input ever slips through (e.g. a corrupted cumulative_times array)
+_NEAR_DUPLICATE_S = 2 * 60  # Keep the destination when the preceding target is less than 2 minutes away.
+_SAFETY_MAX_TARGETS = 500  # Limit loop iterations; trip limits are enforced by the planner.
 
 
 @dataclass
 class Checkpoint:
-    seq: int
+    """A route position with elapsed distance, travel time, and arrival time."""
+
+    seq: int  # Zero-based position in the generated checkpoint list.
     lon: float
     lat: float
-    elevation_m: float | None
+    elevation_m: float | None  # None if either surrounding route point lacks elevation.
     cumulative_distance_m: float
-    offset_s: float  # seconds since departure
+    offset_s: float  # Seconds since departure.
     eta: datetime
 
 
@@ -35,80 +33,121 @@ def generate(
     departure_at: datetime,
     interval_s: int = _DEFAULT_INTERVAL_S,
 ) -> list[Checkpoint]:
-    """One checkpoint every `interval_s`, plus the destination.
+    """Place checkpoints at regular travel-time intervals and the final time.
 
-    geometry/cumulative_times: aligned, one-to-one, from a Route and
-    either travel-time model. cumulative_times must be non-decreasing —
-    both models guarantee this (see their own tests) — that's what makes
-    the binary search below valid.
+    Args:
+        geometry: At least two (longitude, latitude, elevation_m) points in
+            travel order. Coordinates are degrees; missing elevations are None.
+        cumulative_times: Non-decreasing elapsed seconds, starting at zero,
+            with one value for each point in geometry.
+        departure_at: Departure timestamp; callers supply a UTC-aware value.
+        interval_s: Positive spacing in seconds; defaults to 900 (15 minutes).
+
+    Returns:
+        Checkpoints in travel order with zero-based sequence numbers and ETAs.
+        The final time is always included. A target less than two minutes
+        before it is dropped, including the start on very short trips.
+        A safety cap allows at most 500 interval targets before the final time.
     """
-    distances = cumulative_distances_m(geometry)
-    targets = _target_times(cumulative_times[-1], interval_s)
+    # Pair cumulative distance with travel time, then choose checkpoint offsets.
+    cumulative_meters = cumulative_distances_m(geometry)
+    target_offsets_s = _target_times(cumulative_times[-1], interval_s)
 
+    # Interpolate each target's position and add its offset to the departure time.
     checkpoints = []
-    for seq, t in enumerate(targets):
-        lon, lat, elevation_m, distance_m = _interpolate_at(t, geometry, cumulative_times, distances)
+    for sequence_number, offset_s in enumerate(target_offsets_s):
+        lon, lat, elevation_m, distance_m = _interpolate_at(
+            offset_s, geometry, cumulative_times, cumulative_meters
+        )
         checkpoints.append(
             Checkpoint(
-                seq=seq,
+                seq=sequence_number,
                 lon=lon,
                 lat=lat,
                 elevation_m=elevation_m,
                 cumulative_distance_m=distance_m,
-                offset_s=t,
-                eta=departure_at + timedelta(seconds=t),
+                offset_s=offset_s,
+                eta=departure_at + timedelta(seconds=offset_s),
             )
         )
     return checkpoints
 
 
 def _target_times(total_time_s: float, interval_s: int) -> list[float]:
-    targets = []
-    t = 0.0
-    while t < total_time_s and len(targets) < _SAFETY_MAX_TARGETS:
-        targets.append(t)
-        t += interval_s
-    targets.append(total_time_s)  # always end at the destination
+    """Choose elapsed times for checkpoints, merging a near-duplicate final pair.
 
-    # a checkpoint within 2 minutes of the destination is redundant with
-    # it — drop that one in favor of the destination alone
-    if len(targets) >= 2 and (targets[-1] - targets[-2]) < _NEAR_DUPLICATE_S:
-        del targets[-2]
+    Args:
+        total_time_s: Nonnegative route duration in seconds.
+        interval_s: Positive spacing between regular targets, in seconds.
 
-    return targets
+    Returns:
+        Elapsed seconds ending at total_time_s. Regular targets start at zero
+        and stop at the safety cap; the penultimate target is removed when
+        it is less than two minutes before the end.
+    """
+    # Add regular targets, then include the exact final time even after the cap.
+    target_offsets_s = []
+    offset_s = 0.0
+    while offset_s < total_time_s and len(target_offsets_s) < _SAFETY_MAX_TARGETS:
+        target_offsets_s.append(offset_s)
+        offset_s += interval_s
+    target_offsets_s.append(total_time_s)
+
+    # Keep the final arrival instead of a nearly identical checkpoint just before it.
+    if len(target_offsets_s) >= 2 and (target_offsets_s[-1] - target_offsets_s[-2]) < _NEAR_DUPLICATE_S:
+        del target_offsets_s[-2]
+
+    return target_offsets_s
 
 
 def _interpolate_at(
-    t: float,
+    offset_s: float,
     geometry: list[tuple[float, float, float | None]],
     cumulative_times: list[float],
-    distances: list[float],
+    cumulative_meters: list[float],
 ) -> tuple[float, float, float | None, float]:
-    # cumulative_times is sorted (non-decreasing) by construction, so a
-    # binary search finds the bracketing vertex in O(log n) instead of
-    # scanning from the start for every checkpoint
-    k = bisect.bisect_right(cumulative_times, t) - 1
-    k = max(0, min(k, len(geometry) - 2))  # keep k+1 in bounds at both ends
+    """Interpolate route values at one elapsed travel time.
 
-    span = cumulative_times[k + 1] - cumulative_times[k]
-    fraction = (t - cumulative_times[k]) / span if span > 0 else 0.0
+    Args:
+        offset_s: Elapsed seconds between zero and the route's final time.
+        geometry: At least two (longitude, latitude, elevation_m) route points.
+        cumulative_times: Non-decreasing elapsed seconds aligned with geometry.
+        cumulative_meters: Horizontal distances aligned with geometry.
 
-    lon = _lerp(geometry[k][0], geometry[k + 1][0], fraction)
-    lat = _lerp(geometry[k][1], geometry[k + 1][1], fraction)
-    elevation_m = _lerp_optional(geometry[k][2], geometry[k + 1][2], fraction)
-    distance_m = _lerp(distances[k], distances[k + 1], fraction)
+    Returns:
+        (Longitude, latitude, elevation_m, cumulative_distance_m). Coordinates
+        are degrees; elevation is None if either surrounding value is missing.
+    """
+    # Binary search finds the last point at or before the target in the sorted times.
+    segment_start_index = bisect.bisect_right(cumulative_times, offset_s) - 1
+    segment_start_index = max(0, min(segment_start_index, len(geometry) - 2))  # Leave room for the next point.
+
+    # Find how far through this segment the target falls; equal times use its start.
+    segment_duration_s = cumulative_times[segment_start_index + 1] - cumulative_times[segment_start_index]
+    fraction = (
+        (offset_s - cumulative_times[segment_start_index]) / segment_duration_s if segment_duration_s > 0 else 0.0
+    )
+
+    # Apply the same fraction to coordinates, elevation, and accumulated distance.
+    lon = _interpolate_linear(geometry[segment_start_index][0], geometry[segment_start_index + 1][0], fraction)
+    lat = _interpolate_linear(geometry[segment_start_index][1], geometry[segment_start_index + 1][1], fraction)
+    elevation_m = _interpolate_elevation(
+        geometry[segment_start_index][2], geometry[segment_start_index + 1][2], fraction
+    )
+    distance_m = _interpolate_linear(
+        cumulative_meters[segment_start_index], cumulative_meters[segment_start_index + 1], fraction
+    )
 
     return lon, lat, elevation_m, distance_m
 
 
-def _lerp(a: float, b: float, fraction: float) -> float:
-    # straight-line interpolation, not spherical — fine at route-vertex
-    # spacing (meters to low hundreds of meters), where the difference is
-    # negligible
-    return a + (b - a) * fraction
+def _interpolate_linear(start: float, end: float, fraction: float) -> float:
+    """Return a linear blend: fraction 0 gives start, and fraction 1 gives end."""
+    return start + (end - start) * fraction
 
 
-def _lerp_optional(a: float | None, b: float | None, fraction: float) -> float | None:
-    if a is None or b is None:
+def _interpolate_elevation(start: float | None, end: float | None, fraction: float) -> float | None:
+    """Interpolate elevation in meters, returning None if either endpoint is missing."""
+    if start is None or end is None:
         return None
-    return _lerp(a, b, fraction)
+    return _interpolate_linear(start, end, fraction)

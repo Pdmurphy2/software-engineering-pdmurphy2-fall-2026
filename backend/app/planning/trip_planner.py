@@ -1,9 +1,7 @@
-"""Orchestrates the full planning pipeline: route -> travel time ->
-checkpoints -> forecasts -> severity (docs/design.md §3, "TripPlanner").
+"""Plan routes, checkpoint arrival times, and weather conditions (design §3).
 
-Framework-agnostic on purpose — no FastAPI or HTTP concepts here, so this
-is testable by calling a function, and the API layer (chunk 7b) stays a
-thin translation from HTTP to this and back.
+The API layer translates requests and errors to HTTP; this module returns data.
+Pipeline decisions: CODE_NOTES.md#trip-planning-order.
 """
 
 from dataclasses import dataclass
@@ -17,8 +15,8 @@ from app.planning.travel_time import driving, tobler
 from app.providers import ors
 from app.weather import forecast_service, window
 
-_MAX_HIKING_DISTANCE_M = 50_000  # FR-7: hiking routes longer than 50km are rejected
-_MAX_DRIVING_DURATION_S = 12 * 60 * 60  # FR-7: driving routes longer than 12 hours are rejected
+_MAX_HIKING_DISTANCE_M = 50_000  # FR-7: hiking routes longer than 50 km are rejected.
+_MAX_DRIVING_DURATION_S = 12 * 60 * 60  # FR-7: driving routes longer than 12 hours are rejected.
 
 
 class RouteTooLongError(Exception):
@@ -27,10 +25,12 @@ class RouteTooLongError(Exception):
 
 @dataclass
 class PlannedCheckpoint:
-    seq: int
+    """A checkpoint's coordinates, estimated arrival, and evaluated weather."""
+
+    seq: int  # Zero-based position in the trip's checkpoint list.
     lat: float
     lon: float
-    elevation_m: float | None
+    elevation_m: float | None  # None when route elevation is unavailable.
     eta: datetime
     cumulative_distance_m: float
     weather: window.WindowResult
@@ -38,12 +38,17 @@ class PlannedCheckpoint:
 
 @dataclass
 class TripPlan:
+    """Route details and the weather summary for one driving or hiking trip.
+
+    Attributes:
+        geometry: (Longitude, latitude, elevation_m) points in travel order,
+            including the return path for an out-and-back hike.
+        worst_severity: Highest known severity, or None when all are unknown.
+        worst_checkpoint_seq: First checkpoint with that severity, or None.
+        unknown_checkpoints: Number of checkpoints without a known severity.
+    """
+
     mode: str
-    # (lon, lat, elevation_or_None) per point, in travel order -- the
-    # same geometry the checkpoints were generated from (including the
-    # out-and-back extension, if any). Was already computed internally;
-    # exposing it costs nothing and is what lets the map (chunk 8b) draw
-    # an accurate route line instead of straight lines between checkpoints.
     geometry: list[tuple[float, float, float | None]]
     distance_m: float
     duration_s: float
@@ -64,75 +69,95 @@ def plan(
     out_and_back: bool,
     db: Session,
 ) -> TripPlan:
-    """origin/destination are (lon, lat) — ORS's convention, since this
-    calls ors.get_route directly; the API layer is responsible for
-    translating a user-facing (lat, lon) request into this order.
+    """Build a trip with checkpoint ETAs, weather, and the worst known severity.
 
-    Can raise ors.RouteNotFoundError, RouteTooLongError, or a provider
-    ProviderError — this function doesn't catch them. Mapping those to HTTP responses is the
-    API layer's job (chunk 7b), not this one's.
+    Fetches a route and reads or populates the forecast cache. The caller
+    owns the database transaction; this function does not commit it.
+
+    Args:
+        origin: Starting (longitude, latitude) in degrees.
+        destination: Ending (longitude, latitude) in degrees; the turnaround
+            point for an out-and-back hike.
+        mode: Travel mode, either "driving" or "hiking".
+        departure_at: Departure timestamp; callers supply a UTC-aware value.
+        pace: "slow", "average", or "fast"; used only for hiking.
+        out_and_back: Whether to append the reversed hiking route. Ignored
+            for driving.
+        db: Open database session used to read and store cached forecasts.
+
+    Returns:
+        A TripPlan containing geometry, elapsed distance and time, checkpoint
+        weather, and the first checkpoint with the highest known severity.
+        Unavailable weather is counted as unknown and leaves the route usable.
+
+    Raises:
+        ors.RouteNotFoundError: The provider cannot route between the points.
+        RouteTooLongError: Hiking distance exceeds 50 km, including a return
+            leg, or driving time exceeds 12 hours.
+        ors.ProviderError: The routing provider request fails.
+        sqlalchemy.exc.SQLAlchemyError: A forecast-cache database operation fails.
     """
+    # Fetch the route and add the return path for an out-and-back hike (FR-15).
     route = ors.get_route(origin=origin, destination=destination, mode=mode)
 
     geometry = route.geometry
     if mode == "hiking" and out_and_back:
-        # append the reversed route, minus the duplicate turnaround point
-        # (design.md §4.2's out-and-back approach — FR-15, hiking only)
+        # Skip the first reversed point to avoid duplicating the turnaround.
         geometry = geometry + list(reversed(geometry))[1:]
 
+    # Check hiking distance before calculating times or fetching forecasts (FR-7).
     total_distance_m = cumulative_distances_m(geometry)[-1]
     if mode == "hiking" and total_distance_m > _MAX_HIKING_DISTANCE_M:
-        # bail before spending any travel-time/checkpoint/forecast work on
-        # a trip we're going to reject anyway
         raise RouteTooLongError(f"hiking route is {total_distance_m / 1000:.1f} km, over the 50 km limit")
 
-    # the two travel-time models take genuinely different inputs (driving
-    # needs ORS's steps; hiking needs a pace and the possibly out-and-back
-    # -extended geometry) — see NOTES.md for why that means no shared
-    # interface, just a plain dispatch
+    # Driving uses provider step durations; hiking uses slope and the chosen pace.
     if mode == "driving":
-        cumulative_times = driving.cumulative_times(route.geometry, route.steps)
-        if cumulative_times[-1] > _MAX_DRIVING_DURATION_S:
-            # driving's limit is on duration, not distance (FR-7), so
-            # unlike hiking's check above it can't happen until the
-            # travel-time model has actually run -- still bails before
-            # checkpoint generation/forecast fetching, the expensive part
-            hours = cumulative_times[-1] / 3600
-            raise RouteTooLongError(f"driving route is {hours:.1f} hours, over the 12-hour limit")
+        cumulative_seconds = driving.cumulative_times(route.geometry, route.steps)
+        if cumulative_seconds[-1] > _MAX_DRIVING_DURATION_S:
+            # Driving's limit needs the calculated duration, but still precedes forecasts.
+            duration_hours = cumulative_seconds[-1] / 3600
+            raise RouteTooLongError(f"driving route is {duration_hours:.1f} hours, over the 12-hour limit")
     else:
-        cumulative_times = tobler.cumulative_times(geometry, pace=pace)
+        cumulative_seconds = tobler.cumulative_times(geometry, pace=pace)
 
-    checkpoints = checkpoint_gen.generate(geometry, cumulative_times, departure_at)
+    # Place checkpoints using the selected model's times, then request their forecasts.
+    route_checkpoints = checkpoint_gen.generate(geometry, cumulative_seconds, departure_at)
 
-    coords = [(cp.lat, cp.lon) for cp in checkpoints]
-    forecasts_by_coord = forecast_service.get_forecasts(coords, db)
+    checkpoint_coords = [(checkpoint.lat, checkpoint.lon) for checkpoint in route_checkpoints]
+    forecasts_by_coord = forecast_service.get_forecasts(checkpoint_coords, db)  # Weather uses latitude first.
 
-    planned: list[PlannedCheckpoint] = []
+    # Track missing forecasts separately from the highest known severity.
+    planned_checkpoints: list[PlannedCheckpoint] = []
     worst_severity: int | None = None
     worst_checkpoint_seq: int | None = None
     unknown_checkpoints = 0
 
-    for cp in checkpoints:
-        result = window.evaluate(cp.eta, forecasts_by_coord[(cp.lat, cp.lon)], mode=mode)
-        if result.severity is None:
+    for checkpoint in route_checkpoints:
+        # Evaluate weather near arrival; a tie keeps the first worst checkpoint.
+        weather_result = window.evaluate(
+            checkpoint.eta, forecasts_by_coord[(checkpoint.lat, checkpoint.lon)], mode=mode
+        )
+        if weather_result.severity is None:
             unknown_checkpoints += 1
-        elif worst_severity is None or result.severity > worst_severity:
-            worst_severity = result.severity
-            worst_checkpoint_seq = cp.seq
+        elif worst_severity is None or weather_result.severity > worst_severity:
+            worst_severity = weather_result.severity
+            worst_checkpoint_seq = checkpoint.seq
 
-        planned.append(
+        # Attach the weather result to the checkpoint's position and arrival time.
+        planned_checkpoints.append(
             PlannedCheckpoint(
-                seq=cp.seq,
-                lat=cp.lat,
-                lon=cp.lon,
-                elevation_m=cp.elevation_m,
-                eta=cp.eta,
-                cumulative_distance_m=cp.cumulative_distance_m,
-                weather=result,
+                seq=checkpoint.seq,
+                lat=checkpoint.lat,
+                lon=checkpoint.lon,
+                elevation_m=checkpoint.elevation_m,
+                eta=checkpoint.eta,
+                cumulative_distance_m=checkpoint.cumulative_distance_m,
+                weather=weather_result,
             )
         )
 
-    total_duration_s = cumulative_times[-1]
+    # Return the full geometry for the map together with the checkpoint summary.
+    total_duration_s = cumulative_seconds[-1]
 
     return TripPlan(
         mode=mode,
@@ -141,7 +166,7 @@ def plan(
         duration_s=total_duration_s,
         departure_at=departure_at,
         arrival_at=departure_at + timedelta(seconds=total_duration_s),
-        checkpoints=planned,
+        checkpoints=planned_checkpoints,
         worst_severity=worst_severity,
         worst_checkpoint_seq=worst_checkpoint_seq,
         unknown_checkpoints=unknown_checkpoints,

@@ -31,9 +31,12 @@ over looking process-correct.
 
 ## Code Style
 
+Follow the [readability and documentation standard in AGENTS.md](AGENTS.md#readability-and-documentation)
+for docstrings, block comments, names, and links to background explanations.
+
 | Area | Tools |
 |---|---|
-| Python | No linter/formatter configured — kept simple on purpose for a one-week solo build. The block-comment rule in `AGENTS.md` (one or two lines per logical block) matters more here than automated style enforcement, since the point is Pat being able to narrate the code, not pass a linter. |
+| Python | No linter/formatter configured. Review readability using the standard linked above; validate behavior with pytest. |
 | TypeScript | `oxlint` (`npm run lint`), `tsc -b` (type checking, part of `npm run build`), Vitest + React Testing Library (`npm test`) |
 | SQL | Alembic migrations only; never edit the schema by hand |
 
@@ -47,6 +50,9 @@ over looking process-correct.
   `backend/tests/fixtures/` — real recorded responses, not hand-guessed shapes.
 - Store all times in UTC in tests and code.
 - Bug fixes include a test that fails without the fix.
+- Readability changes use the existing tests to check that behavior is preserved. Run the relevant
+  tests before and after the change; a failing test is required when fixing behavior, not when
+  changing only documentation or internal names.
 - Run the real suite before calling a chunk done — there's no CI to catch a skipped run:
   `docker compose run --rm api python -m pytest -v` (see `CLAUDE.md`'s Running It section).
 - Frontend changes: `npm run build` clean, `npm test` clean, and actually tried in a real browser.
@@ -65,7 +71,8 @@ over looking process-correct.
 
 ## Documentation
 
-Docs live in `docs/` and are part of the definition of done. When you:
+Specifications and decisions live in `docs/`; working guidance and code notes also live at the
+repository root. Documentation is part of the definition of done. When you:
 
 | Change | Update |
 |---|---|
@@ -74,6 +81,7 @@ Docs live in `docs/` and are part of the definition of done. When you:
 | Change architecture, API, schema, jobs, or algorithms | `docs/design.md` |
 | Change a provider or its limits | `docs/data-sources.md` |
 | Make a significant, hard-to-reverse technical decision | A new ADR in `docs/decisions.md` |
+| Preserve an extended code explanation or bug example | The relevant topic in `CODE_NOTES.md`, linked from the code |
 | Finish a chunk of real work | `CLAUDE.md`'s Status section, in the same pass — not a follow-up |
 | Hit a gotcha, dead end, or worth-remembering discovery | `NOTES.md`, as it happens |
 
@@ -86,7 +94,8 @@ actually built, not `docs/roadmap.md`'s Status Log (a planning-time artifact, no
 A chunk is done when:
 
 - [ ] It satisfies a real requirement ID from `docs/requirements.md` (or is a scoping/process task).
-- [ ] Tests were watched failing first, then made to pass.
+- [ ] For behavior changes, tests were watched failing first, then made to pass. For readability
+      changes, existing tests passed before and after the edit.
 - [ ] The real test suite passes: `docker compose run --rm api python -m pytest -v`.
 - [ ] For frontend work: `npm run build` is clean, `npm test` is clean, and it's been confirmed in a
       real browser.

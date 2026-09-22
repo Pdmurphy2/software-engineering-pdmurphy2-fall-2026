@@ -409,6 +409,27 @@ a repeat request was confirmed served from the database cache (see NOTES.md for 
   frontend chunk before this one; stated in `CONTRIBUTING.md` now, not just here. 123 backend tests
   (unchanged, no backend work this chunk), 8 frontend tests (new), clean `npm run build`.
 
+- Readability pilot (FR-11/FR-12): established the documentation and naming standard in
+  `AGENTS.md`, referenced from `CONTRIBUTING.md`. Added `CODE_NOTES.md` as a topic-based reference
+  and applied the style to `tobler.py` and its tests: Google-style docstrings, short block comments,
+  clearer local names, and links to the preserved short-segment/hairpin explanations. Public
+  signatures, calculations, and test assertions are unchanged; a Python syntax-tree comparison
+  confirmed only docstrings and the listed local names differ after ignoring formatting/comments.
+  All 9 Tobler tests passed before editing; all 123 backend tests passed afterward against a
+  disposable PostgreSQL database. Pat reviewed and approved this example before the planning pass
+  below.
+
+- Planning readability pass (FR-7/9/15/17/18): applied the approved style to `driving.py`, `geo.py`,
+  `checkpoints.py`, `trip_planner.py`, and their three existing test modules. Added function contracts,
+  short block explanations, clearer names for distances/times/indices, and descriptive interpolation
+  helper names. `CODE_NOTES.md` now covers driving step distribution, checkpoint scheduling and
+  interpolation, and planning order, with links to the original mode-selection and driving-limit
+  investigations. Public signatures, result fields, calculations, and assertions are preserved.
+  All 18 directly related tests passed before editing; all 123 backend tests passed afterward using
+  disposable containers and an isolated database. A syntax-tree comparison confirmed that executable
+  changes are limited to the intended internal renames. Providers, weather, API/database modules,
+  and frontend readability remain for later passes.
+
 Not built: the stretch items (NWS alerts/fallback, elevation profile, refresh — cut first if the week
 runs short, requirements.md §1.4a). Register/login/logout (FR-38) is now built (chunk 9a); saved
 trips, preferences, account deletion, notifications, admin panel, rate limiting (NFR-11), and a worker
@@ -489,6 +510,7 @@ or open `http://localhost:8000/docs` for the interactive OpenAPI UI.
 - `frontend/` — React app (`src/App.tsx` the form + results view, `src/api/` the typed client)
 - `AGENTS.md` — how Claude should work in this repo
 - `CONTRIBUTING.md` — solo workflow and definition of done
+- `CODE_NOTES.md` — explanations organized by code topic, linked from source comments
 - `NOTES.md` — running, informal log of discoveries and gotchas, updated as we go (not the same as
   the ADRs in `docs/decisions.md` — see that file's own header for the distinction)
 

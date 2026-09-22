@@ -197,6 +197,8 @@ build," and the honest answer is probably in here).
 - All 8 new tests passed (after the one test-helper fix above — `window.py` itself needed no changes).
   Full suite: 50 passed (42 before + 8 new).
 
+<a id="planning-mode-dispatch"></a>
+
 ## 2026-09-20 (cont'd) — chunk 7a, trip planner orchestration
 
 - Revisited the `TravelTimeModel` interface question a third time, at the actual point I'd said it
@@ -894,6 +896,8 @@ artifact (kept as context, same as `docs/design.md` keeps its full unbuilt scope
 `CLAUDE.md`'s Status section is the real tracker, not its own Status Log. Docs-only change, no code
 risk, no test suite impact.
 
+<a id="tobler-dense-segments"></a>
+
 ## 2026-09-21 (cont'd) -- chunk 14a, two real bugs from an external audit (Codex), fixed
 
 Pat had Codex do a read-only audit while hitting a usage limit here. 14 numbered findings plus a
@@ -1054,6 +1058,8 @@ field -- can't really do one without the other.
   suggested order. #7 (concurrent DB races) gets brought back to Pat as a scoped cost/benefit
   question rather than silently built -- advisor's read is that the realistic trigger for a solo demo
   is a double-clicked button, not concurrent users, and the fix touches four call sites either way.
+
+<a id="driving-duration-limit"></a>
 
 ## 2026-09-21 (cont'd) -- chunk 14d, retry + FR-7 driving cap (Codex findings #6, #10)
 
@@ -1258,6 +1264,8 @@ data -- low stakes, but not correct). Switched to comparing `Date.parse()` value
 re-verified by a clean rebuild; still not browser-verified (no headless-browser tool here) -- flagging
 that explicitly for Pat, same as every other frontend change this session, rather than letting the
 backend-only live-verification implicitly cover work it didn't actually check.
+
+<a id="tobler-hairpin-regression"></a>
 
 ## 2026-09-21 (cont'd) -- chunk 14f, Codex's second-audit finding: the Tobler merge-window bug wasn't fully fixed
 
@@ -1573,3 +1581,64 @@ clean `npm run build`, clean backend suite re-confirmed. This is the first chunk
 frontend fix's correctness was verified by an automated red/green cycle rather than "build-clean plus
 careful manual tracing" -- worth remembering as the new bar for any frontend logic fix going forward,
 not just this batch.
+
+## 2026-09-21 — readability pilot: Tobler (FR-11/FR-12)
+
+Pat approved a first readability chunk before applying the style across the project. The standard
+now lives in [AGENTS.md](AGENTS.md#readability-and-documentation), with a reference from
+`CONTRIBUTING.md`: Google-style Python docstrings, equivalent JSDoc where useful in TypeScript,
+brief block descriptions, inline explanations for difficult details, and names that describe their
+role and units. Simple helpers and tests should avoid boilerplate documentation.
+
+Added [CODE_NOTES.md](CODE_NOTES.md#hiking-slope-windows) for explanations organized by topic. It
+preserves the Tobler short-segment and hairpin bug reasoning, worked examples, and the reason the
+hairpin test uses a 150-degree turn. Stable anchors were added to the two original journal entries
+so the reference can link back to the detailed investigations without copying the entire history.
+
+Applied the style to `tobler.py` and `test_tobler.py`. The loop names now distinguish the current
+segment's endpoint from the slope window's endpoint, and distinguish segment distance from window
+distance. Docstrings describe coordinate order, units, result alignment, short/empty routes, and
+the existing unsupported-pace exception. Missing-elevation documentation now explicitly accounts
+for smoothing: known neighbors can supply a value; a slope window whose endpoint remains missing
+is treated as flat. No new validation or algorithm behavior was introduced.
+
+Validation: all 9 existing Tobler tests passed before editing. Afterward, all 123 backend tests
+passed, including the same 9 Tobler tests. The application containers were stopped, so verification
+used temporary containers and a PostgreSQL database stored in memory; the source was mounted read-only
+and external networking was disabled. The temporary database was removed afterward, leaving the
+application containers and stored data untouched. The suite reported the same two dependency
+deprecation warnings as earlier runs.
+
+A comparison of the Python syntax trees, ignoring docstrings and explicitly mapping each local
+rename back to its old name, confirmed that both files retain the same executable structure and
+assertions. No new tests were needed for this readability change. The remaining modules and frontend
+are outside this first chunk so Pat can review the example before the style is applied more broadly.
+
+## 2026-09-21 — readability pass: planning pipeline
+
+Pat approved the Tobler example and asked to continue. Applied the same style to `driving.py`,
+`geo.py`, `checkpoints.py`, `trip_planner.py`, and the three existing test files for driving,
+checkpoints, and trip planning (FR-7/9/15/17/18).
+
+Docstrings now specify coordinate order, units, return shapes, supported inputs, relevant exceptions,
+and the planner's cache side effects. Local names distinguish cumulative seconds from meters and
+segment indices from checkpoint offsets. `_lerp` became `_interpolate_linear`, and `_lerp_optional`
+became `_interpolate_elevation`; their callers and private parameter names were updated together.
+Public signatures and data-class fields are unchanged.
+
+Added topic sections to [CODE_NOTES.md](CODE_NOTES.md): driving durations/distances, checkpoint
+placement, and trip planning order. The longer interface discussion and driving-limit bug explanation
+link back to the original journal entries through stable anchors. Preserved existing edge behavior
+explicitly in the documentation: an empty cumulative-distance input returns `[0.0]`, the checkpoint
+merge rule can remove the start of a trip shorter than two minutes, and zero-length driving segments
+receive their step's duration on the first segment. This pass changes none of those behaviors.
+
+Validation: all 18 directly related tests passed before editing, and all 123 backend tests passed
+afterward. Each run used temporary containers, source mounted read-only, and an isolated PostgreSQL
+database held in memory; test containers were removed afterward. The two existing dependency
+deprecation warnings remain. A syntax-tree comparison across all seven edited Python files confirmed
+unchanged calculations, branches, and assertions after accounting for docstrings and the explicit
+internal renames. No new tests were added for this readability-only work.
+
+Providers, weather, API/database modules, and the frontend remain separate review chunks. The earlier
+Tobler/style changes are still present; nothing has been staged or committed by the agent.
