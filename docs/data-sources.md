@@ -2,7 +2,9 @@
 
 **Related:** [Design](design.md) · [Decisions](decisions.md)
 
-Securing reliable, queryable data is this project's central challenge. This document lists every external source, what we use it for, its limits, and what happens when it fails.
+Securing reliable, queryable data is this project's central challenge. This document lists the
+external sources in the full design, their limits, and failure handling. The running build connects
+openrouteservice and Open-Meteo; the NWS integration described below remains planned.
 
 > Limits and terms were checked in September 2026. Providers change them, so re-check the linked pages before relying on a number, and record any changes here.
 

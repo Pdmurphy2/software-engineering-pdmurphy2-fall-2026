@@ -10,7 +10,52 @@ Route Weather Planner: enter a route and a departure time, get the worst forecas
 problem statement: `docs/requirements.md`. Full (larger-than-this-week) architecture:
 `docs/design.md`. Working agreement for how Pat and Claude collaborate here: `AGENTS.md`.
 
-## Status
+## Current build
+
+The running app plans driving and hiking trips with routes from openrouteservice, 15-minute
+checkpoints, cached Open-Meteo forecasts, severity scores, a map, and a results timeline. The
+frontend can plan a drive followed by a hike by making two planning requests. Place search, map
+picking, registration/login/logout, and a five-trail catalog with ratings and favorites are built.
+See [REPO_STRUCTURE.md](REPO_STRUCTURE.md) to trace the code and
+[docs/requirements.md §1.4a](docs/requirements.md#14a-this-weeks-build-v1-slice) for requirement IDs.
+
+The larger [design](docs/design.md) also specifies saved trips, notifications, administration,
+NWS alerts and fallback, and background jobs. Those are not in the running build. FR-4's seven-day
+departure limit and NFR-11 rate limiting are also not enforced; the requirements file records
+these gaps. The current build uses plain PostgreSQL, not PostGIS.
+
+## Run and test
+
+From the repository root, copy [.env.example](.env.example) to `.env` and set `ORS_API_KEY`.
+Docker Compose runs PostgreSQL and FastAPI; Node/npm runs the frontend locally.
+
+```sh
+cp .env.example .env
+docker compose up -d db
+docker compose run --rm api python -m alembic upgrade head
+docker compose up -d --build
+cd frontend && npm ci && npm run dev
+```
+
+Open the app at `http://localhost:5173` or FastAPI's interactive docs at
+`http://localhost:8000/docs`. Run these checks from the repository root:
+
+```sh
+docker compose run --rm api python -m pytest -v
+cd frontend
+npm test
+npm run lint
+npm run build
+```
+
+Use `python -m alembic` and `python -m pytest` inside the API container: this makes `app` imports
+available to Alembic and the tests. [Makefile](Makefile) provides shortcuts (`make help`).
+The [manual API example](#try-the-api-manually) uses a fresh forecast date.
+
+## Build history
+
+The following chunk record preserves the decisions and verification from development. Use the
+summary above for today's build, and [NOTES.md](NOTES.md) for dated details.
 
 **Backend V1 slice is functionally complete** (chunks 1–7b) — driving and hiking trips, real routing,
 travel time, checkpoints, cached forecasts, severity scoring, all reachable through one real HTTP
@@ -550,17 +595,23 @@ a repeat request was confirmed served from the database cache (see NOTES.md for 
   Pat's upcoming course interview. Updated README.md's stack, pipeline, and status descriptions
   and removed two stale claims in this file's Stack section. No application behavior changed.
 
+- Result display extraction (2026-09-26, FR-31–33): moved the display-only `TripResult` and
+  `CombinedTripResult` components, their weather labels, and combined-total calculations from
+  `App.tsx` to `frontend/src/components/TripResults.tsx`. `App.tsx` still owns the form, planning
+  requests, and result state. Added a drive-plus-hike Unknown-weather regression test. The moved
+  render/helper bodies match the prior code; 9 frontend tests, the frontend build, and 123 backend
+  tests against an isolated database passed. Lint exits successfully with the existing
+  `TrailCatalog` warning. Browser appearance and Pat's diff review remain to be checked.
+
 Not built: the stretch items (NWS alerts/fallback, elevation profile, refresh — cut first if the week
 runs short, requirements.md §1.4a). Register/login/logout (FR-38) is now built (chunk 9a); saved
 trips, preferences, account deletion, notifications, admin panel, rate limiting (NFR-11), and a worker
 process are still cut, see requirements.md §1.4a. Concurrent-request DB races (ADR-022) are a known,
 accepted gap, not a cut feature — see NOTES.md/decisions.md.
 
-This section gets rewritten as real pieces land; treat anything below as current only for
-what's actually landed. (2026-09-19: this section and the Stack note below had gone stale for two
-chunks — said "no domain logic yet" after domain logic existed. Caught and fixed at the start of the
-next session; the lesson is in NOTES.md. Updating this section is now part of finishing each chunk,
-not a follow-up task.)
+This build record once went stale for two chunks (2026-09-19), saying "no domain logic yet"
+after domain logic existed. The discovery is recorded in NOTES.md. Keep the Current build summary
+above accurate in the same pass as each new chunk.
 
 ## Stack (this week's slice)
 
@@ -589,27 +640,7 @@ not a follow-up task.)
   `MapView` is stubbed out in tests that don't need it rather than tested directly; visual/CSS
   correctness and anything MapView touches still need a real browser, same limitation as always.
 
-## Running it
-
-```sh
-docker compose up -d db                          # database only
-docker compose run --rm api python -m alembic upgrade head   # apply migrations
-docker compose up -d --build                      # postgres + api, http://localhost:8000/docs
-
-cd frontend && npm run dev                        # http://localhost:5173, separate terminal
-```
-
-Running tests:
-
-```sh
-docker compose run --rm api python -m pytest -v      # backend
-cd frontend && npm test                              # frontend (Vitest + React Testing Library)
-```
-
-**Always `python -m alembic` / `python -m pytest`, never the bare `alembic` / `pytest` commands.**
-The `-m` form adds the working directory to Python's import path; without it, `from app...` imports
-inside `alembic/env.py` and the test files fail with `ModuleNotFoundError: No module named 'app'`.
-Hit this for real building chunk 1 — see `NOTES.md`.
+## Try the API manually
 
 Try the real endpoint once the stack is up. `departure_at` must be a real near-future UTC timestamp —
 Open-Meteo's forecast coverage doesn't reach into the past, so a stale hardcoded date here returns
@@ -631,7 +662,8 @@ or open `http://localhost:8000/docs` for the interactive OpenAPI UI.
 
 - `docs/` — requirements, design, data sources, ADRs, roadmap, user stories (full-scope spec)
 - `backend/` — FastAPI app, Alembic migrations, tests (see `app/main.py` for the entry point)
-- `frontend/` — React app (`src/App.tsx` the form + results view, `src/api/` the typed client)
+- `frontend/` — React app (`src/App.tsx` owns the form and requests,
+  `src/components/TripResults.tsx` displays results, `src/api/` holds HTTP clients)
 - `AGENTS.md` — how Claude should work in this repo
 - `CONTRIBUTING.md` — solo workflow and definition of done
 - `CODE_NOTES.md` — explanations organized by code topic, linked from source comments
@@ -641,7 +673,7 @@ or open `http://localhost:8000/docs` for the interactive OpenAPI UI.
 ## Secrets
 
 `ORS_API_KEY` (openrouteservice, free signup) goes in a local `.env`, never committed. See
-`.env.example` once it exists.
+`.env.example`.
 
 `JWT_SECRET` signs session tokens (`app/core/security.py`). Falls back to an insecure placeholder
 (`app/core/config.py`) if unset — fine for this single-dev course project, but the same rule applies:

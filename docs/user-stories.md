@@ -21,7 +21,7 @@ Priority uses MoSCoW (M/S/C/W). Points use a Fibonacci scale (1, 2, 3, 5, 8, 13)
 | E8 | Administration | Operations | US-41 – US-45 |
 | E9 | Data Integration | System stories | US-46 – US-51 |
 | E10 | Future | Deferred | US-52 – US-54 |
-| E11 | Trail Catalog | Browse, rate, and favorite real trails (next phase, not V1) | US-55 – US-61 |
+| E11 | Trail Catalog | Browse, rate, and favorite real trails (built after the original V1 plan) | US-55 – US-61 |
 
 ---
 
@@ -129,9 +129,10 @@ Priority uses MoSCoW (M/S/C/W). Points use a Fibonacci scale (1, 2, 3, 5, 8, 13)
 | US-53 | As a backpacker, I want to plan a multi-day route with camps so that I can see weather each day. | W | FR-59 |
 | US-54 | As a traveler, I want to read and share trip reports so that I learn from others' recent experience. | W | FR-60 |
 
-## E11: Trail Catalog (Next Phase — not Version 1)
+## E11: Trail Catalog (built extension)
 
-Added per the professor's "make it more IMDb-like" instruction; see ADR-021. Builds on E6 (Accounts)
+Added after the original Version 1 plan per the professor's "make it more IMDb-like" instruction;
+built in the current slice (FR-61–67). See ADR-021. Builds on E6 (Accounts)
 rather than replacing E1's free-form trip input, which stays fully supported regardless.
 
 | ID | Story | Pri | Pts | Req |

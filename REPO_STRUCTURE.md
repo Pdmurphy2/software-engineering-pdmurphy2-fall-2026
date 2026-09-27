@@ -12,10 +12,10 @@ The browser runs the React frontend. It sends HTTP requests to the FastAPI backe
 2. [api/trips.py](backend/app/api/trips.py) receives a validated `PlanRequest` from [api/schemas.py](backend/app/api/schemas.py) and calls [trip_planner.plan()](backend/app/planning/trip_planner.py).
 3. [providers/ors.py](backend/app/providers/ors.py) asks OpenRouteService for a driving or hiking path. ORS/GeoJSON route points are `(longitude, latitude, elevation)`.
 4. [planning/geo.py](backend/app/planning/geo.py) measures distance along that path. [driving.py](backend/app/planning/travel_time/driving.py) distributes ORS driving durations across route points; [tobler.py](backend/app/planning/travel_time/tobler.py) estimates hiking times from slope and pace.
-5. [planning/checkpoints.py](backend/app/planning/checkpoints.py) places checkpoints at departure, regular 15-minute travel-time offsets, and arrival. It interpolates a position between route points when a target time falls between them.
+5. [planning/checkpoints.py](backend/app/planning/checkpoints.py) places checkpoints at departure, regular 15-minute travel-time offsets, and arrival. It removes a checkpoint less than two minutes before arrival, so trips under two minutes have only an arrival checkpoint. It interpolates a position between route points when a target time falls between them.
 6. [weather/forecast_service.py](backend/app/weather/forecast_service.py) reuses cached forecasts or calls [providers/open_meteo.py](backend/app/providers/open_meteo.py). Weather coordinates are passed as `(latitude, longitude)`.
 7. [weather/window.py](backend/app/weather/window.py) examines the forecast slots before, at, and after the rounded checkpoint ETA. [weather/severity.py](backend/app/weather/severity.py) scores each usable slot; the worst becomes the checkpoint result. Missing usable weather is **Unknown**, never Clear.
-8. The API returns route, summary, and checkpoint data. React stores the result in state and displays the map and timeline.
+8. The API returns route, summary, and checkpoint data. [App.tsx](frontend/src/App.tsx) stores the result; [MapView.tsx](frontend/src/components/MapView.tsx) draws the route, and [TripResults.tsx](frontend/src/components/TripResults.tsx) renders the summary and timeline.
 
 **Registering an account:** [AuthBar.tsx](frontend/src/components/AuthBar.tsx) calls [api/auth.ts](frontend/src/api/auth.ts); FastAPI matches the route in [api/auth.py](backend/app/api/auth.py). The `request: RegisterRequest` annotation tells FastAPI to validate JSON with the Pydantic class in [auth_schemas.py](backend/app/api/auth_schemas.py) before calling `register()`. The handler creates a SQLAlchemy `User`, the database session commits successful work, and `UserOut` defines the public ID/email response. Login cookies are sent with that response.
 
@@ -39,7 +39,7 @@ The browser runs the React frontend. It sends HTTP requests to the FastAPI backe
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development, testing, documentation, and review workflow. |
 | [CODE_NOTES.md](CODE_NOTES.md) | Longer topic-based explanations and worked examples for difficult code. |
 | [NOTES.md](NOTES.md) | Chronological journal of discoveries, gotchas, and work chunks. |
-| [HANDOFF.md](HANDOFF.md) | Original project pitch/background. Its status and layout sections are superseded by `CLAUDE.md`. |
+| [HANDOFF.md](HANDOFF.md) | Archived project pitch and planning snapshot; use `CLAUDE.md` for current status. |
 | [docker-compose.yml](docker-compose.yml) | Starts PostgreSQL (`db`) and the FastAPI server (`api`); the frontend runs locally with Vite. |
 | [Makefile](Makefile) | Shortcuts for common Docker, frontend, database, and test commands; `make help` lists them. |
 | [.env.example](.env.example) | Names and sample values for local environment variables; copy it to the ignored `.env` and supply the ORS key. |
@@ -180,7 +180,7 @@ The frontend uses React 19, TypeScript, Vite, and Leaflet. Vite serves it locall
 | [tsconfig.json](frontend/tsconfig.json) | Top-level TypeScript project references. |
 | [tsconfig.app.json](frontend/tsconfig.app.json) | TypeScript settings for `src/` and browser code. |
 | [tsconfig.node.json](frontend/tsconfig.node.json) | TypeScript settings for the Vite config running under Node. |
-| [README.md](frontend/README.md) | Vite starter-template notes; use the root README and `CLAUDE.md` for this project's current setup. |
+| [README.md](frontend/README.md) | Frontend setup, code-reading entry point, and npm checks. |
 | [public/favicon.svg](frontend/public/favicon.svg) | Browser-tab icon. |
 
 ### `frontend/src/`: React entry, screen, and styles
@@ -188,8 +188,8 @@ The frontend uses React 19, TypeScript, Vite, and Leaflet. Vite serves it locall
 | File | Purpose |
 |---|---|
 | [main.tsx](frontend/src/main.tsx) | Mounts `App` into the HTML root inside React `StrictMode`. |
-| [App.tsx](frontend/src/App.tsx) | Owns trip form and result state; submits one plan or a drive followed by a hike; renders summary and checkpoint timeline. |
-| [App.test.tsx](frontend/src/App.test.tsx) | Checks that an older planning response cannot overwrite a newer form state. |
+| [App.tsx](frontend/src/App.tsx) | Owns trip form, planning requests, and result state; submits one plan or a drive followed by a hike. |
+| [App.test.tsx](frontend/src/App.test.tsx) | Checks stale planning responses and the drive-plus-hike result when weather is Unknown. |
 | [App.css](frontend/src/App.css) | App-specific layout and component styling. |
 | [index.css](frontend/src/index.css) | Global page styles. |
 | [setupTests.ts](frontend/src/setupTests.ts) | Adds DOM-specific assertions to Vitest tests. |
@@ -216,6 +216,7 @@ The frontend uses React 19, TypeScript, Vite, and Leaflet. Vite serves it locall
 | [StarRating.tsx](frontend/src/components/StarRating.tsx) | Displays/selects a trail's star rating. |
 | [TrailCatalog.tsx](frontend/src/components/TrailCatalog.tsx) | Browses trails and manages account-specific ratings/favorites; selecting a trail fills the trip form. |
 | [TrailCatalog.test.tsx](frontend/src/components/TrailCatalog.test.tsx) | Checks rating/favorite behavior when account or request timing changes. |
+| [TripResults.tsx](frontend/src/components/TripResults.tsx) | Displays a plan's summary and weather timeline, plus combined totals and a separate map for an added hike. |
 
 ### `frontend/src/lib/`: display helpers
 
@@ -241,8 +242,8 @@ These documents explain requirements and choices. Some describe the larger plann
 
 ## A practical reading order
 
-1. Trace one planning request: `frontend/src/App.tsx` → `frontend/src/api/planTrip.ts` → `backend/app/api/trips.py` → `backend/app/planning/trip_planner.py`.
-2. Follow the planner's calls into `providers/`, `planning/travel_time/`, `planning/checkpoints.py`, and `weather/`.
+1. Follow a planning request from `frontend/src/App.tsx` through `frontend/src/api/planTrip.ts` and `backend/app/api/trips.py` to `backend/app/planning/trip_planner.py`.
+2. Follow the planner into `providers/`, `planning/travel_time/`, `planning/checkpoints.py`, and `weather/`; then return through `backend/app/api/trips.py` to `frontend/src/components/TripResults.tsx`.
 3. Read one matching test per piece, beginning with `backend/tests/test_checkpoints.py` or `backend/tests/test_trips_api.py`.
 4. Trace registration separately through `frontend/src/components/AuthBar.tsx` → `frontend/src/api/auth.ts` → `backend/app/api/auth.py` → `backend/app/db/`.
 5. Use `CODE_NOTES.md` for worked examples and bug history, and `docs/decisions.md` when asked **why** a design choice was made.

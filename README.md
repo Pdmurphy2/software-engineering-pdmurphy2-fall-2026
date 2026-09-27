@@ -89,21 +89,9 @@ For a file-by-file tour of the implemented code, see [`REPO_STRUCTURE.md`](REPO_
 
 ## Getting started
 
-```bash
-git clone <repo-url>
-cd route-weather-planner
-cp .env.example .env                                          # then add your openrouteservice key
-docker compose up -d db                                       # database only
-docker compose run --rm api python -m alembic upgrade head    # apply migrations
-docker compose up -d --build                                  # postgres + api
-
-cd frontend && npm run dev                                     # separate terminal, not Dockerized
-```
-
-- Frontend: http://localhost:5173
-- API docs (auto-generated): http://localhost:8000/docs
-
-See [`CLAUDE.md`](CLAUDE.md) for the full current status and the exact commands to run tests.
+Follow [Run and test](CLAUDE.md#run-and-test) for the current setup, commands, and checks. The
+frontend runs at `http://localhost:5173`; FastAPI's interactive docs are at
+`http://localhost:8000/docs`. The [code tour](REPO_STRUCTURE.md) shows where each part runs.
 
 ## Project status
 

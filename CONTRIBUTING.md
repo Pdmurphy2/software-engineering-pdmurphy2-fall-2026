@@ -54,7 +54,7 @@ for docstrings, block comments, names, and links to background explanations.
   tests before and after the change; a failing test is required when fixing behavior, not when
   changing only documentation or internal names.
 - Run the real suite before calling a chunk done — there's no CI to catch a skipped run:
-  `docker compose run --rm api python -m pytest -v` (see `CLAUDE.md`'s Running It section).
+  `docker compose run --rm api python -m pytest -v` (see `CLAUDE.md`'s Run and test section).
 - Frontend changes: `npm run build` clean, `npm test` clean, and actually tried in a real browser.
   Vitest + React Testing Library (added this session, see `NOTES.md`) covers component logic in
   jsdom — async request-race regressions especially, the bug class an external audit found four
@@ -82,11 +82,11 @@ repository root. Documentation is part of the definition of done. When you:
 | Change a provider or its limits | `docs/data-sources.md` |
 | Make a significant, hard-to-reverse technical decision | A new ADR in `docs/decisions.md` |
 | Preserve an extended code explanation or bug example | The relevant topic in `CODE_NOTES.md`, linked from the code |
-| Finish a chunk of real work | `CLAUDE.md`'s Status section, in the same pass — not a follow-up |
+| Finish a chunk of real work | `CLAUDE.md`'s Current build summary and Build history, in the same pass |
 | Hit a gotcha, dead end, or worth-remembering discovery | `NOTES.md`, as it happens |
 
-`CLAUDE.md`'s Status section is this project's live, current-state tracker — check it for what's
-actually built, not `docs/roadmap.md`'s Status Log (a planning-time artifact, not kept current) or
+`CLAUDE.md`'s Current build summary is the live snapshot; its Build history records each chunk.
+Check those for what's actually built, not `docs/roadmap.md`'s Status Log (a planning-time artifact) or
 `HANDOFF.md` (written for a hypothetical teammate joining, predates the solo pivot, not maintained).
 
 ## Definition of Done
@@ -100,7 +100,7 @@ A chunk is done when:
 - [ ] For frontend work: `npm run build` is clean, `npm test` is clean, and it's been confirmed in a
       real browser.
 - [ ] Pat has read the diff and can explain why each part is there.
-- [ ] `CLAUDE.md`'s Status section is updated in the same pass.
+- [ ] `CLAUDE.md`'s Current build summary and Build history are updated in the same pass.
 - [ ] Relevant docs from the table above are updated.
 - [ ] Error cases and missing/unknown data are handled per the design, not silently treated as a
       default value (design.md §5.1/FR-56's "never treat missing as clear" rule, applied generally).

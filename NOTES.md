@@ -1981,3 +1981,22 @@ algorithm history in `CODE_NOTES.md` so this guide stays a navigation aid rather
 log. During the walkthrough, renamed checkpoint interpolation's local `fraction` to
 `segment_progress` and added the 12→15→20 minute example beside the calculation; six checkpoint
 tests passed after the rename.
+
+## 2026-09-26 — interview reading path and trip-result extraction
+
+Pat approved a read-only audit's plan to make the current build easier to study without changing
+behavior. The documentation pass puts the running build and commands before CLAUDE.md's history,
+replaces the frontend's Vite starter README, and marks planned pieces clearly in the full design.
+The design's planning API example now follows the implemented request and response schemas.
+REPO_STRUCTURE.md remains the guided code tour; a backend review found and corrected its one
+checkpoint edge case: trips under two minutes omit the departure checkpoint.
+
+App.tsx mixed the form and sequential requests with result rendering. Moved only the display
+functions to frontend/src/components/TripResults.tsx; the form and request state stayed in App.
+A new test covers drive-then-hike planning and the display of known and Unknown weather. The moved
+render/helper bodies match the previous version except for exports and comments.
+
+Verification: 123 backend tests passed against a disposable PostgreSQL database, then its
+containers and volume were removed. The frontend's 9 tests and production build passed. Lint exits
+successfully with the existing TrailCatalog state-in-effect warning. A real-browser check and
+Pat's diff review remain before Pat commits; nothing was staged, committed, or pushed by the agent.

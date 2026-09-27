@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { me } from "./api/auth";
@@ -81,5 +81,70 @@ describe("App", () => {
     await flush();
 
     expect(screen.getByText("Timeline")).toBeInTheDocument();
+  });
+
+  it("shows both legs and Unknown weather after a drive followed by a hike", async () => {
+    vi.mocked(me).mockResolvedValue(null);
+    const drive: PlanResponse = {
+      ...A_PLAN_RESPONSE,
+      mode: "driving",
+      summary: {
+        ...A_PLAN_RESPONSE.summary,
+        arrival_at: "2026-09-21T14:30:00Z",
+        worst_severity: 2,
+      },
+    };
+    const hike: PlanResponse = {
+      ...A_PLAN_RESPONSE,
+      summary: {
+        ...A_PLAN_RESPONSE.summary,
+        departure_at: drive.summary.arrival_at,
+        worst_severity: null,
+        worst_checkpoint_seq: null,
+        unknown_checkpoints: 1,
+      },
+      checkpoints: [
+        {
+          seq: 0,
+          lat: 38.002891,
+          lon: -107.81599,
+          elevation_m: null,
+          eta: drive.summary.arrival_at,
+          cumulative_distance_m: 0,
+          weather: {
+            severity: null,
+            weather_code: null,
+            worst_slot_at: null,
+            temperature_c: null,
+            precip_rate_mm_h: null,
+            wind_gust_kmh: null,
+            partial_data: false,
+            data_quality: "UNAVAILABLE",
+            forecast_fetched_at: null,
+          },
+        },
+      ],
+    };
+    vi.mocked(planTrip).mockResolvedValueOnce(drive).mockResolvedValueOnce(hike);
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "driving" } });
+    fireEvent.click(screen.getByLabelText("Continue with a hike from the destination above"));
+    const hikeDestination = screen.getByRole("group", { name: "Hike Destination" });
+    fireEvent.change(within(hikeDestination).getByLabelText("Lat"), { target: { value: "38.01" } });
+    fireEvent.change(within(hikeDestination).getByLabelText("Lon"), { target: { value: "-107.82" } });
+    fireEvent.click(screen.getByRole("button", { name: "Plan trip" }));
+
+    expect(await screen.findByText("Combined Trip Summary")).toBeInTheDocument();
+    expect(planTrip).toHaveBeenCalledTimes(2);
+    expect(planTrip).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ mode: "hiking", departure_at: drive.summary.arrival_at }),
+    );
+    expect(screen.getByText("Drive to Trailhead")).toBeInTheDocument();
+    expect(screen.getByText("Hike")).toBeInTheDocument();
+    expect(screen.getAllByText("Moderate")).toHaveLength(2);
+    expect(screen.getAllByText("Unknown")).toHaveLength(2);
+    expect(screen.getAllByText("1 checkpoint(s) have no forecast data")).toHaveLength(2);
   });
 });

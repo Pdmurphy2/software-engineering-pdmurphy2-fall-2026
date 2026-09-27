@@ -1,32 +1,36 @@
-# React + TypeScript + Vite
+# Route Weather Planner frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+This React and TypeScript app lets a user plan driving or hiking trips, inspect weather along the
+route, and browse the trail catalog. It talks to the FastAPI server at `http://localhost:8000`.
+The frontend runs locally with Vite; Docker Compose runs the database and API.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+First start the database and API using [CLAUDE.md](../CLAUDE.md#run-and-test). Then, from the
+repository root, run:
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+cd frontend
+npm ci
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Open `http://localhost:5173`. An openrouteservice API key is needed by the backend to plan routes;
+see [.env.example](../.env.example).
+
+## Read the code
+
+[REPO_STRUCTURE.md](../REPO_STRUCTURE.md) is the file-by-file tour of the current app. Start with
+[`src/App.tsx`](src/App.tsx) for the trip form and request state, then
+[`src/api/planTrip.ts`](src/api/planTrip.ts) for the planning call. After the backend responds,
+[`src/components/TripResults.tsx`](src/components/TripResults.tsx) displays the summary and timeline.
+
+## Checks
+
+Run these from `frontend/`:
+
+```sh
+npm test
+npm run lint
+npm run build
+```

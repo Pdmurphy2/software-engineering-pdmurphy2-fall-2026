@@ -2,18 +2,18 @@
 
 **Related:** [Requirements](requirements.md) · [User Stories](user-stories.md) · [Data Sources](data-sources.md) · [Decisions](decisions.md)
 
-> **This week's build vs. this document.** This is the full architecture for the course's larger arc.
-> The one-week solo build implements a slice: driving and hiking (both modes), registration/login/
-> logout, and plain PostgreSQL (no PostGIS — nothing built this week needs a spatial extension).
-> Saved trips, preferences, account deletion, notifications, the admin panel, and the
-> worker/APScheduler remain unbuilt. See `docs/requirements.md` §1.4a for the exact cut list
-> and `AGENTS.md` for why the rest of this document stays rather than getting deleted.
+> **Full design, with a smaller running build.** This document preserves the course's larger
+> architecture. The current app has driving and hiking planning, place search, a map and timeline,
+> registration/login/logout, and the trail catalog. It uses plain PostgreSQL and no worker.
+> Saved trips, preferences, account deletion, notifications, admin tools, NWS alerts, and hourly
+> fallback remain planned. See [requirements §1.4a](requirements.md#14a-this-weeks-build-v1-slice)
+> for the exact boundary and [REPO_STRUCTURE.md](../REPO_STRUCTURE.md) for the code that runs today.
 
 ---
 
 ## 1. Architecture Overview
 
-The system has four runtime components sharing one PostgreSQL/PostGIS database:
+The full design has four runtime components sharing one PostgreSQL/PostGIS database:
 
 | Component | Responsibility |
 |---|---|
@@ -64,6 +64,9 @@ flowchart LR
 ---
 
 ## 2. Backend Module Structure
+
+This diagram shows the full design. The current Python code uses direct functions and module calls
+for its routing, travel-time, weather, and retry logic; see the implemented-code tour linked above.
 
 ```mermaid
 classDiagram
@@ -602,92 +605,99 @@ erDiagram
 
 ## 7. REST API
 
-Base path: `/api/v1`. JSON only. OpenAPI docs served at `/docs`.
+Base path: `/api/v1`. Current responses are JSON; the planned GPX upload uses multipart.
+OpenAPI docs are served at `/docs`.
 
 ### 7.1 Planning (public)
 
-| Method | Path | Purpose | Stories |
-|---|---|---|---|
-| GET | `/geocode?q=` | Search places | US-1 |
-| POST | `/trips/plan` | Plan a trip | US-3–US-27 |
-| POST | `/trips/plan/gpx` | Plan a hiking trip from an uploaded GPX file (multipart) | US-14 |
-| GET | `/trips/{id}` | Get a trip (owner or share token) | US-26, US-30 |
-| POST | `/trips/{id}/refresh` | Re-evaluate weather (no new route) | US-29 |
-| GET | `/trips/shared/{token}` | View a shared trip | US-30 |
+The current build exposes place search and trip planning. The other endpoints in this table belong
+to the full design and are not implemented yet.
 
-**Example request**
+| Method | Path | Purpose | Stories | Build |
+|---|---|---|---|---|
+| GET | `/geocode?q=` | Search places | US-1 | Built |
+| POST | `/trips/plan` | Plan a trip | US-3–US-27 | Built |
+| POST | `/trips/plan/gpx` | Plan a hiking trip from an uploaded GPX file (multipart) | US-14 | Planned |
+| GET | `/trips/{id}` | Get a trip (owner or share token) | US-26, US-30 | Planned |
+| POST | `/trips/{id}/refresh` | Re-evaluate weather (no new route) | US-29 | Planned |
+| GET | `/trips/shared/{token}` | View a shared trip | US-30 | Planned |
+
+The following JSON matches the built `POST /api/v1/trips/plan` request and response models in
+`backend/app/api/schemas.py`. The timestamp is illustrative; use a near-future time when trying the
+live endpoint because the forecast service cannot provide past forecasts.
+
+**Example request body**
 ```json
-POST /api/v1/trips/plan
 {
   "mode": "driving",
   "origin": { "lat": 39.5505, "lon": -107.3248, "label": "Glenwood Springs, CO" },
   "destination": { "lat": 39.7392, "lon": -104.9903, "label": "Denver, CO" },
-  "waypoints": [],
   "departure_at": "2026-09-18T14:00:00Z",
-  "options": { "pace": "average", "rest_min_per_hour": 0, "out_and_back": false }
+  "options": { "pace": "average", "out_and_back": false }
 }
 ```
 
-**Example response (abridged)**
+**Example response (route points and checkpoints shortened)**
 ```json
 {
-  "id": "5b1e...",
   "mode": "driving",
   "summary": {
     "distance_m": 253000,
     "duration_s": 9600,
     "departure_at": "2026-09-18T14:00:00Z",
     "arrival_at": "2026-09-18T16:40:00Z",
-    "worst": {
-      "severity": 4,
-      "condition": "Thunderstorm",
-      "at": "2026-09-18T16:30:00Z",
-      "checkpoint_seq": 10
-    },
-    "unknown_checkpoints": 0,
-    "alerts_stale": false
+    "worst_severity": 4,
+    "worst_checkpoint_seq": 10,
+    "unknown_checkpoints": 0
   },
-  "route": { "type": "LineString", "coordinates": [[-107.32, 39.55], "..."] },
+  "route": {
+    "type": "LineString",
+    "coordinates": [[-107.3248, 39.5505], [-104.9903, 39.7392]]
+  },
   "checkpoints": [
     {
       "seq": 10,
-      "eta": "2026-09-18T16:30:00Z",
-      "location": { "lat": 39.68, "lon": -105.93 },
+      "lat": 39.68,
+      "lon": -105.93,
       "elevation_m": 3401,
+      "eta": "2026-09-18T16:30:00Z",
+      "cumulative_distance_m": 244000,
       "weather": {
         "severity": 4,
-        "condition": "Thunderstorm",
+        "weather_code": 95,
         "worst_slot_at": "2026-09-18T16:45:00Z",
         "temperature_c": 8.1,
-        "precip_mm_per_h": 6.4,
-        "wind_gust_ms": 17.9,
-        "data_quality": "NATIVE_15",
+        "precip_rate_mm_h": 6.4,
+        "wind_gust_kmh": 64.4,
         "partial_data": false,
-        "window": [
-          { "at": "2026-09-18T16:15:00Z", "severity": 1, "condition": "Light rain" },
-          { "at": "2026-09-18T16:30:00Z", "severity": 2, "condition": "Moderate rain" },
-          { "at": "2026-09-18T16:45:00Z", "severity": 4, "condition": "Thunderstorm" }
-        ]
-      },
-      "alerts": []
+        "data_quality": "NATIVE_15",
+        "forecast_fetched_at": "2026-09-18T13:02:11Z"
+      }
     }
-  ],
-  "forecast_fetched_at": "2026-09-18T13:02:11Z",
-  "attribution": ["openrouteservice", "Open-Meteo", "NWS"]
+  ]
 }
 ```
 
+A real response includes all route coordinates and checkpoints. `severity: null` means the
+checkpoint's weather is Unknown; it does not mean Clear.
+
 ### 7.2 Auth and Account
+
+Registration, login, logout, and current-user lookup are built. Preferences and account deletion
+remain planned.
 
 | Method | Path | Purpose | Stories |
 |---|---|---|---|
 | POST | `/auth/register` | Create account | US-32 |
 | POST | `/auth/login` | Log in (sets HTTP-only cookie) | US-33 |
-| POST | `/auth/logout` | Log out | US-33 |
+| POST | `/auth/logout` | Log out (requires session and CSRF token) | US-33 |
+| GET | `/auth/me` | Return the current account | US-33 |
 | GET / PUT | `/me/preferences` | Read or update defaults | US-35, US-38 |
 | DELETE | `/me` | Delete account and data | US-36 |
 
 ### 7.3 Saved Trips and Notifications
+
+These endpoints are planned; saved trips and notifications are not in the running build.
 
 | Method | Path | Purpose | Stories |
 |---|---|---|---|
@@ -699,6 +709,8 @@ POST /api/v1/trips/plan
 | PATCH | `/me/notifications/{id}` | Mark read | US-37 |
 
 ### 7.4 Admin (admin role required)
+
+These endpoints are planned; the running build has no admin panel.
 
 | Method | Path | Purpose | Stories |
 |---|---|---|---|
@@ -712,10 +724,15 @@ POST /api/v1/trips/plan
 
 ### 7.5 Errors
 
-All errors use:
+The built planning endpoint puts application errors in FastAPI's `detail` field:
 ```json
-{ "error": { "code": "ROUTE_NOT_FOUND", "message": "No route found between these points." } }
+{ "detail": { "error": { "code": "ROUTE_NOT_FOUND", "message": "No route found between these points." } } }
 ```
+
+For that endpoint, `ROUTE_NOT_FOUND` and `ROUTE_TOO_LONG` return HTTP 400, `PROVIDER_ERROR`
+returns HTTP 502, and invalid request bodies use FastAPI's separate HTTP 422 validation format.
+The table below lists the wider full-system error design; it is not a list of implemented error
+responses.
 
 | HTTP | Codes |
 |---|---|
@@ -726,9 +743,10 @@ All errors use:
 | 502 | `PROVIDER_ERROR` |
 | 503 | `QUOTA_PROTECTED`, `PROVIDER_UNAVAILABLE` |
 
-### 7.6 Trails (Next Phase — not Version 1)
+### 7.6 Trails (built extension)
 
-Not part of the original design; added per §3.11/ADR-021. `POST`/`DELETE` routes require both a
+Not part of the original design; added per §3.11/ADR-021 and built in the current slice.
+`POST`/`DELETE` routes require both a
 session (`get_current_user`) and a matching CSRF header (`require_csrf`), reused as-is from chunks
 9a–9c — no new auth mechanism for this.
 
@@ -750,6 +768,8 @@ exactly as if they'd been typed or clicked in directly.
 
 ## 8. Background Jobs
 
+No worker runs in the current build. These jobs belong to the full design.
+
 | Job | Schedule | Description | Req |
 |---|---|---|---|
 | `sync_nws_alerts` | Every 5 min | Fetch active alerts, resolve zone geometries, replace alert set | FR-52 |
@@ -763,6 +783,10 @@ Every run writes a `job_runs` row. Jobs are idempotent and safe to re-run.
 ---
 
 ## 9. Frontend Design
+
+The pages and component structure below describe the full design. The current React app is a
+single planner screen with a map, results, account controls, and trail catalog. See
+[REPO_STRUCTURE.md](../REPO_STRUCTURE.md) for its actual files.
 
 ### 9.1 Pages
 

@@ -9,9 +9,9 @@ one-week solo slice (`AGENTS.md`'s Scope discipline) plus later same-semester ne
 trail catalog — see `docs/decisions.md` ADR-021 and on). It's kept here as planning context, the same
 way `docs/design.md` keeps the full-scope architecture even though only part of it is built — not
 because it's still an accurate week-by-week schedule. **For what's actually built right now, see
-`CLAUDE.md`'s Status section** — that's this project's live, chunk-by-chunk tracker, updated in the
-same pass as each piece of real work; the Status Log below is a planning-time artifact and isn't kept
-current against it.
+`CLAUDE.md`'s Current build summary and Build history** — the live snapshot and chunk record,
+updated in the same pass as each piece of real work; the Status Log below is a planning-time
+artifact and is not kept current.
 
 ---
 
@@ -68,8 +68,8 @@ If the schedule slips, cut in this order:
 ## Status Log
 
 Log from the original planning-time milestone schedule above — **not maintained after the pivot to a
-one-week slice**; see `CLAUDE.md`'s Status section for real, current progress instead of adding
-entries here.
+one-week slice**; see `CLAUDE.md`'s Current build summary and Build history for real
+progress instead of adding entries here.
 
 | Date | Milestone | Status | Notes |
 |---|---|---|---|

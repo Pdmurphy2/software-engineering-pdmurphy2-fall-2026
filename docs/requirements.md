@@ -232,7 +232,8 @@ Priority uses MoSCoW: **M** Must, **S** Should, **C** Could, **W** Won't (this r
 | FR-59 | Multi-day hiking itineraries with camps. | W |
 | FR-60 | User-submitted trip reports. | W |
 
-### 3.11 Trail Catalog (Next Phase)
+### 3.11 Trail Catalog (built extension)
+
 Not part of the original Version 1 problem statement — added per the professor's "make it more
 IMDb-like" instruction, scoped 2026-09-21 (see ADR-021). Builds on accounts (§3.6) rather than
 replacing free-form trip planning (§3.1), which stays fully supported for any point, catalog or not.
@@ -278,7 +279,7 @@ Built 2026-09-21, chunk 13 — 5 real, ORS-verified trails seeded via migration 
 
 ## 5. Traceability Summary
 
-Detailed story mappings are in [user-stories.md](user-stories.md). Design components are mapped in [design.md §12](design.md#12-traceability).
+Detailed story mappings are in [user-stories.md](user-stories.md). Design components are mapped in [design.md §13](design.md#13-traceability).
 
 | Requirement group | Epic |
 |---|---|

@@ -1,12 +1,10 @@
 # Project Handoff
 
-> **Superseded for current status.** This was written for a hypothetical teammate before the project's
-> solo-course-project scope was confirmed (see `AGENTS.md`), and everything below is frozen at
-> planning-time. `CLAUDE.md` is the file that's actually kept current chunk to chunk — read that for
-> what's really built and how to run it. Sections 1–4 below (the project pitch, background, key
-> concepts) are still accurate as *background*; sections 5–7 (status, next steps, repo layout) are not.
-
-**Read this first if you're joining the project or picking up work.** It explains what we're building, where things stand, how the pieces connect, and what to do next.
+> **Archived planning handoff.** Start with [CLAUDE.md](CLAUDE.md) for what runs today and how to
+> start it, then [REPO_STRUCTURE.md](REPO_STRUCTURE.md) to trace the code. This file records the
+> original project pitch and planning assumptions. Some services and components in sections 1–4
+> were never built; sections 5–11 are historical and should not be used for current status, paths,
+> or next steps. The solo working agreement is in [AGENTS.md](AGENTS.md).
 
 _Last updated: 2026-09-15 · Phase: Planning complete, feasibility spike next_
 
@@ -155,6 +153,7 @@ route-weather-planner/
 
 ---
 
-## 11. Keeping This File Useful
+## 11. Original maintenance note (superseded)
 
-Update this handoff whenever you finish a milestone, make a major decision, or change the structure. Keep the status table and next steps current; they're the first thing new contributors read.
+At planning time, this handoff was meant to track milestone status and next steps. Those now live in
+[CLAUDE.md](CLAUDE.md); the implemented file map lives in [REPO_STRUCTURE.md](REPO_STRUCTURE.md).
