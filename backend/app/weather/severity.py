@@ -17,8 +17,8 @@ def _in_to_mm(inches: float) -> float:
     return inches * 25.4
 
 
-def _f_to_c(f: float) -> float:
-    return (f - 32) * 5 / 9
+def _f_to_c(fahrenheit: float) -> float:
+    return (fahrenheit - 32) * 5 / 9
 
 
 # WMO weather_code -> severity, same for both modes except the driving overrides below (design §5.2).
@@ -116,8 +116,12 @@ def _max_matching(rules: list[tuple[float, int]], value: float, matches) -> int:
     return max(matching_severities, default=0)
 
 
-def _temperature_severity(temp_c: float, mode: str) -> int:
+def _temperature_severity(temperature_c: float, mode: str) -> int:
     """Return the highest band severity at or beyond a cold/hot boundary."""
     bands = _TEMPERATURE_BANDS_C.get(mode, [])
-    matching_severities = [severity for lower_c, upper_c, severity in bands if temp_c <= lower_c or temp_c >= upper_c]
+    matching_severities = [
+        severity
+        for lower_c, upper_c, severity in bands
+        if temperature_c <= lower_c or temperature_c >= upper_c
+    ]
     return max(matching_severities, default=0)

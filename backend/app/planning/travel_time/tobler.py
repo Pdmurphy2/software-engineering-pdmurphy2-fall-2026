@@ -16,9 +16,7 @@ _MIN_SEGMENT_M = 5.0  # Group shorter segments to reduce elevation-noise effects
 _SMOOTHING_WINDOW = 5  # Number of points in the centered elevation average.
 
 
-def cumulative_times(
-    geometry: list[tuple[float, float, float | None]], pace: str = "average"
-) -> list[float]:
+def cumulative_times(geometry: list[tuple[float, float, float | None]], pace: str = "average") -> list[float]:
     """Estimate elapsed hiking seconds at each route point.
 
     Missing elevations may be filled by smoothing nearby known values.
@@ -42,7 +40,7 @@ def cumulative_times(
 
     # Select the pace adjustment and smooth elevation before measuring slopes.
     pace_factor = _PACE_FACTORS[pace]
-    smoothed_elevations = _smooth_elevations([point[2] for point in geometry])
+    smoothed_elevations = _smooth_elevations([point[2] for point in geometry])  # elevation
 
     # Each segment is identified by its ending point; the first ends at index 1.
     cumulative_seconds = [0.0]

@@ -535,6 +535,21 @@ a repeat request was confirmed served from the database cache (see NOTES.md for 
   resolve. One existing frontend lint warning and two backend dependency warnings remain. Browser
   confirmation and Pat's review remain outstanding; all edits are unstaged and uncommitted.
 
+- Readability convention check (2026-09-22): the existing code and CODE_NOTES.md already follow
+  the agreed docstring/block/inline-comment split. Corrected stale account and combined-trip status
+  in AGENTS.md, docs/design.md, and docs/requirements.md. No runtime code changed. Baseline checks:
+  123 backend tests, 8 frontend tests, and frontend build passed; the existing TrailCatalog lint
+  warning remains. Pat still reviews the unstaged diff.
+
+- Variable-name follow-up (2026-09-22): checked short and mode-sensitive names separately.
+  Clarified internal weather-slot fields, unit-conversion parameters, star/trail callbacks, and
+  the trail-list Promise name. Public contracts and behavior are unchanged. Final checks: 123
+  backend tests, 8 frontend tests, and frontend build passed; existing lint warning remains.
+
+- Interview preparation docs check (2026-09-22): verified the running stack and trip flow for
+  Pat's upcoming course interview. Updated README.md's stack, pipeline, and status descriptions
+  and removed two stale claims in this file's Stack section. No application behavior changed.
+
 Not built: the stretch items (NWS alerts/fallback, elevation profile, refresh — cut first if the week
 runs short, requirements.md §1.4a). Register/login/logout (FR-38) is now built (chunk 9a); saved
 trips, preferences, account deletion, notifications, admin panel, rate limiting (NFR-11), and a worker
@@ -550,7 +565,7 @@ not a follow-up task.)
 ## Stack (this week's slice)
 
 - Backend: Python 3.12, FastAPI, pytest, SQLAlchemy + Alembic migrations. Both travel modes exist as
-  plain functions with matching signatures (`cumulative_times(...)`), not classes behind a
+  separate functions named `cumulative_times(...)`, not classes behind a
   `TravelTimeModel` interface. Revisited this three times over the course of the build and landed on:
   no interface, ever, for this project — `driving.cumulative_times(geometry, steps)` and
   `tobler.cumulative_times(geometry, pace)` take genuinely different arguments, so a shared interface
@@ -561,7 +576,7 @@ not a follow-up task.)
   thing that wanted it, NWS alert-area matching, is cut). Runs in Docker.
 - Frontend: React 19 + TypeScript (Vite 8), plain `fetch` (`src/api/planTrip.ts`), Leaflet +
   OpenStreetMap raster tiles (no signup, no paid tile provider — confirmed with Pat, differs from the
-  original MapLibre choice in `docs/design.md` §9; map itself not wired up yet, chunk 8b). Runs
+  original MapLibre choice in `docs/design.md` §9). The map is wired into `App.tsx`. Runs
   locally via `npm run dev`, not in Docker, for fast reload. This machine had no `node`/`npm` at all;
   a portable Node install (no sudo) is at `~/.local/node`, symlinked into `~/.local/bin` — see
   NOTES.md if that ever needs redoing on a fresh machine.

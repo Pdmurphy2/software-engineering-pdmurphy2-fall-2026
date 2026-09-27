@@ -18,9 +18,7 @@ _CACHE_TTL = timedelta(minutes=60)  # HRRR updates hourly
 _SOURCE = "open-meteo"
 
 
-def get_forecasts(
-    checkpoint_coords: list[tuple[float, float]], db: Session
-) -> dict[tuple[float, float], open_meteo.Forecast | None]:
+def get_forecasts(checkpoint_coords: list[tuple[float, float]], db: Session) -> dict[tuple[float, float], open_meteo.Forecast | None]:
     """Read cached forecasts and fetch missing cells in one batch.
 
     Successful fetches are stored and flushed without committing the session.

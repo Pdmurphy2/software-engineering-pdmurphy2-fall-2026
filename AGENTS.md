@@ -89,10 +89,11 @@ One week, solo. Every abstraction has to earn its place:
   implementation and no near-term second one.
 - No speculative structure: no config value nobody varies, no layer for a requirement that isn't in
   `docs/requirements.md`.
-- Accounts, notifications, the admin panel, and the APScheduler worker are cut from this week's
-  build. `docs/design.md` still describes them — they're specified, not built, same as the
-  `parking/` example project's unbuilt components. Say so in `docs/requirements.md` /
-  `docs/design.md` rather than deleting the spec.
+- Registration, login, and logout (FR-38) are built. Saved trips, preferences, account deletion,
+  notifications, the admin panel, and the APScheduler worker remain cut from this week's build.
+  `docs/design.md` still describes the larger system — those parts are specified, not built, same
+  as the `parking/` example project's unbuilt components. Mark the boundary in
+  `docs/requirements.md` and `docs/design.md` rather than deleting the spec.
 - Docker and a database are course requirements, not optional — plain PostgreSQL, not PostGIS (no
   spatial extension needed for what we're building this week; alert-area matching, the one thing
   that wanted PostGIS, is itself cut for the week). `docker compose up` brings up `db` + `api`;

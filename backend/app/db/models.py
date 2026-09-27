@@ -61,7 +61,7 @@ class Trail(Base):
 
 
 class TrailRating(Base):
-    """One user's 1–5 star rating per trail; re-rating updates this row (FR-64).
+    """One user's 1-5 star rating per trail; re-rating updates this row (FR-64).
 
     The API computes the trail's average on read rather than storing a second copy.
     """

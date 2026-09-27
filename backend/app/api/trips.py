@@ -47,18 +47,12 @@ def plan_trip(request: PlanRequest, db: Session = Depends(get_db)) -> PlanRespon
             db=db,
         )
     except RouteNotFoundError as exc:
-        raise HTTPException(
-            status_code=400, detail={"error": {"code": "ROUTE_NOT_FOUND", "message": str(exc)}}
-        ) from exc
+        raise HTTPException(status_code=400, detail={"error": {"code": "ROUTE_NOT_FOUND", "message": str(exc)}}) from exc
     except RouteTooLongError as exc:
-        raise HTTPException(
-            status_code=400, detail={"error": {"code": "ROUTE_TOO_LONG", "message": str(exc)}}
-        ) from exc
+        raise HTTPException(status_code=400, detail={"error": {"code": "ROUTE_TOO_LONG", "message": str(exc)}}) from exc
     except ProviderError as exc:
         # Routing failures reach here; handled weather failures become Unknown checkpoints.
-        raise HTTPException(
-            status_code=502, detail={"error": {"code": "PROVIDER_ERROR", "message": str(exc)}}
-        ) from exc
+        raise HTTPException(status_code=502, detail={"error": {"code": "PROVIDER_ERROR", "message": str(exc)}}) from exc
 
     return _to_response(trip)
 

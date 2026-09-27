@@ -1938,3 +1938,46 @@ separately checked named function signatures and class fields; all 22 TypeScript
 structurally unchanged for this pass. CSS rules and requirement entries also match their baselines.
 All 129 code-note references resolve, and git diff --check is clean. No new live-provider or
 real-browser verification was claimed. Pat still reviews and commits; nothing staged or committed.
+
+## 2026-09-22 — readability convention check
+
+Reviewed the existing readability pass against AGENTS.md: substantive Python modules and functions
+retain nearby contracts, frontend async flows have short step comments, and CODE_NOTES.md holds the
+longer topic explanations. The convention was already linked from CONTRIBUTING.md. Found a separate
+source-of-truth problem: AGENTS.md and design.md still described accounts as unbuilt despite FR-38
+and the auth endpoints, while requirements.md still called combined drive+hike planning undecided.
+Corrected those three scope statements to match the current code and requirements. No application
+logic changed; the pre-edit baseline passed 123 backend tests and 8 frontend tests plus build.
+Lint still reports the existing TrailCatalog state-in-effect warning.
+
+## 2026-09-22 — variable-name follow-up
+
+A direct question about names prompted a separate check of production Python identifiers and
+frontend callbacks. The broad pass had not checked each local name individually. Renamed the
+weather window's internal `at`/`raw` fields to `slot_time`/`weather_values`, clarified the
+Fahrenheit and frontend unit-conversion parameters, and replaced one-letter trail/star callbacks.
+The catalog's `request` variable held a Promise, so it is now `pendingTrails`. Kept short names
+with clear local meaning or public-schema constraints, such as `lat`, `lon`, `eta`, `db`, and `q`.
+No public signatures, API/database fields, calculations, or rendered text changed. The 13 window
+tests passed before and after; final checks passed all 123 backend tests, 8 frontend tests, and
+the frontend build with the same asset hash. Lint still reports the existing TrailCatalog
+state-in-effect warning.
+
+## 2026-09-22 — interview preparation, stack source of truth
+
+Pat shared the professor's Thursday interview expectations: stack, process, code, tests, and design
+choices. Traced the current planning path and test setup before outlining a walkthrough. The README
+still named the original planned MapLibre/Recharts/PostGIS/worker/Playwright/GitHub Actions stack and
+showed NWS alerts in the running pipeline; CLAUDE.md still said the Leaflet map was unwired and
+called the two travel-time functions matching-signature functions. Corrected those interview-facing
+status statements. This was documentation only; the code and existing checks are unchanged.
+
+## 2026-09-23 — repository study map
+
+Pat asked for a file-by-file guide after walking through the backend and frontend for the professor's
+interview. Added `REPO_STRUCTURE.md` as a map of the implemented request flows, folders, files, and
+matching tests, then linked it from `README.md`. Kept current build status in `CLAUDE.md` and longer
+algorithm history in `CODE_NOTES.md` so this guide stays a navigation aid rather than another status
+log. During the walkthrough, renamed checkpoint interpolation's local `fraction` to
+`segment_progress` and added the 12→15→20 minute example beside the calculation; six checkpoint
+tests passed after the rename.

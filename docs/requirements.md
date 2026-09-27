@@ -83,8 +83,9 @@ single-user course-project demo with no public deployment; would need to be buil
 deployment. Flagged here instead of left silently unmet, per an external audit's review of this file.
 
 Mode: both driving and hiking are built this week — see ADR-015 in `docs/decisions.md` (supersedes
-ADR-010's hiking-only call). Whether a drive and a hike combine into one chained trip or stay two
-separate trips is still open — see ADR-015.
+ADR-010's hiking-only call). The frontend can show a drive followed by a hike as one combined summary;
+it requests the two plans separately and starts the hike at the drive's arrival time. A drive-home leg
+is still unbuilt (ADR-013).
 This reverses ADR-002's default; the reasoning for the reversal is in that ADR, not here.
 
 ### 1.5 Definitions

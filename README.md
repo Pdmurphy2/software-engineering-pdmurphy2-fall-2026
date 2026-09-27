@@ -4,8 +4,7 @@
 
 Route Weather Planner is a full stack web application that forecasts weather along a trip. A user enters a start point, a destination, a departure time, and a travel mode. The app calculates where the traveler will be every 15 minutes along the route, looks up the forecast for each of those places at that time, and reports the **worst conditions expected from 15 minutes before to 15 minutes after** each arrival, so storms don't catch anyone by surprise.
 
-- **Primary mode:** Driving (road trips)
-- **Secondary mode:** Hiking (trail routes, with travel times calculated by our own slope-based pace model)
+- **Modes:** Driving uses provider step durations; hiking calculates travel time from slope and a selected pace.
 
 This is a software engineering course project. The full specification below is the target for the course's larger arc; see [`CLAUDE.md`](CLAUDE.md) for what's actually built in the current one-week solo slice.
 
@@ -27,7 +26,7 @@ flowchart LR
     E --> F
     F --> G[Fetch 15-minute forecasts<br/>Open-Meteo / HRRR]
     G --> H[For each checkpoint, check<br/>ETA −15, ETA, ETA +15]
-    H --> I[Report the worst<br/>+ NWS alerts on route]
+    H --> I[Report the worst<br/>or Unknown when data is missing]
     I --> J[Map + timeline<br/>for the user]
 ```
 
@@ -37,7 +36,7 @@ flowchart LR
 |---|---|---|---|
 | Routes, drive times, elevation, geocoding | [openrouteservice](https://openrouteservice.org/) | Free key | Daily and per-minute quotas |
 | 15-minute forecasts | [Open-Meteo](https://open-meteo.com/) (NOAA HRRR in North America) | None | Free for non-commercial use; attribution required |
-| Official alerts, fallback hourly forecast | [National Weather Service API](https://www.weather.gov/documentation/services-web-api) | None | Requires a User-Agent header |
+| Official alerts, fallback hourly forecast | [National Weather Service API](https://www.weather.gov/documentation/services-web-api) | None | Specified for the larger version; not connected in this build |
 
 Details, limits, and fallbacks are in [`docs/data-sources.md`](docs/data-sources.md).
 
@@ -46,6 +45,7 @@ Details, limits, and fallbacks are in [`docs/data-sources.md`](docs/data-sources
 | Document | What's in it |
 |---|---|
 | [`CLAUDE.md`](CLAUDE.md) | **Start here.** What's actually built, current status, how to run it — kept current chunk to chunk |
+| [`REPO_STRUCTURE.md`](REPO_STRUCTURE.md) | Beginner map of each folder/file and the request flows through the implemented code |
 | [`docs/requirements.md`](docs/requirements.md) | Scope, actors, functional and non-functional requirements |
 | [`docs/user-stories.md`](docs/user-stories.md) | Epics, user stories, acceptance criteria |
 | [`docs/design.md`](docs/design.md) | Architecture, algorithms, data model, API, UI, security, testing |
@@ -58,14 +58,15 @@ Details, limits, and fallbacks are in [`docs/data-sources.md`](docs/data-sources
 
 ## Tech stack
 
+This table describes the running build. `docs/design.md` describes the larger planned system.
+
 | Layer | Choice |
 |---|---|
-| Frontend | React + TypeScript (Vite), MapLibre GL, Recharts |
+| Frontend | React + TypeScript (Vite), Leaflet with OpenStreetMap tiles |
 | Backend | Python 3.12, FastAPI, SQLAlchemy, Pydantic |
-| Background jobs | APScheduler (separate worker process) |
-| Database | PostgreSQL + PostGIS |
-| Testing | pytest, Vitest, Playwright |
-| DevOps | Docker Compose, GitHub Actions |
+| Database | Plain PostgreSQL, with Alembic migrations |
+| Testing | pytest; Vitest, React Testing Library, and jsdom |
+| Development | Docker Compose for the database and API; local Vite server for the frontend |
 
 ## Repository layout
 
@@ -73,6 +74,7 @@ Details, limits, and fallbacks are in [`docs/data-sources.md`](docs/data-sources
 route-weather-planner/
 ├── README.md               ← you are here
 ├── CLAUDE.md               ← start here: current status, kept accurate chunk to chunk
+├── REPO_STRUCTURE.md       ← study map of the current folders and files
 ├── AGENTS.md               ← how the solo Pat+Claude workflow works
 ├── CONTRIBUTING.md         ← definition of done, toolchain
 ├── NOTES.md                ← running log of discoveries and gotchas
@@ -83,7 +85,7 @@ route-weather-planner/
 └── frontend/                ← React app
 ```
 
-Each of `backend/` and `frontend/` has its own README describing its internal structure.
+For a file-by-file tour of the implemented code, see [`REPO_STRUCTURE.md`](REPO_STRUCTURE.md). For current status and run commands, see [`CLAUDE.md`](CLAUDE.md).
 
 ## Getting started
 
@@ -105,13 +107,14 @@ See [`CLAUDE.md`](CLAUDE.md) for the full current status and the exact commands 
 
 ## Project status
 
-**Backend V1 slice is functionally complete** — real routing, travel time, checkpoints, cached
-forecasts, severity scoring, all reachable through the running server, plus a React frontend (form,
-timeline, and map) talking to it live. See [`CLAUDE.md`](CLAUDE.md) for what's actually built and
-[`docs/roadmap.md`](docs/roadmap.md) for the milestones this was planned against.
+**The current slice supports driving and hiking plans** — real routing, travel time, checkpoints,
+cached forecasts, and severity scoring through the running API. The React frontend has a form, map,
+timeline, optional drive-plus-hike summary, account controls, and a curated trail catalog.
+See [`CLAUDE.md`](CLAUDE.md) for what's actually built and [`docs/roadmap.md`](docs/roadmap.md)
+for the milestones this was planned against.
 
 ## Attribution and disclaimer
 
-Routing © openrouteservice.org by HeiGIT. Map data © OpenStreetMap contributors. Weather data by Open-Meteo.com (CC BY 4.0) and the U.S. National Weather Service.
+Routing © openrouteservice.org by HeiGIT. Map data © OpenStreetMap contributors. Weather data by Open-Meteo.com (CC BY 4.0).
 
 Forecasts and travel times are estimates. This app is not a substitute for official forecasts, warnings, or good judgment in the field.

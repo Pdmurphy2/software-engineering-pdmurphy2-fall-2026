@@ -56,9 +56,7 @@ def generate(
     # Interpolate each target's position and add its offset to the departure time.
     checkpoints = []
     for sequence_number, offset_s in enumerate(target_offsets_s):
-        lon, lat, elevation_m, distance_m = _interpolate_at(
-            offset_s, geometry, cumulative_times, cumulative_meters
-        )
+        lon, lat, elevation_m, distance_m = _interpolate_at(offset_s, geometry, cumulative_times, cumulative_meters)
         checkpoints.append(
             Checkpoint(
                 seq=sequence_number,
@@ -122,32 +120,30 @@ def _interpolate_at(
     segment_start_index = bisect.bisect_right(cumulative_times, offset_s) - 1
     segment_start_index = max(0, min(segment_start_index, len(geometry) - 2))  # Leave room for the next point.
 
-    # Find how far through this segment the target falls; equal times use its start.
-    segment_duration_s = cumulative_times[segment_start_index + 1] - cumulative_times[segment_start_index]
-    fraction = (
-        (offset_s - cumulative_times[segment_start_index]) / segment_duration_s if segment_duration_s > 0 else 0.0
-    )
+    # Measure this segment's start and duration before locating the target within it.
+    segment_start_s = cumulative_times[segment_start_index]
+    segment_duration_s = cumulative_times[segment_start_index + 1] - segment_start_s
+    # Example in minutes: target 15 minus segment start 12 means 3 minutes into it.
+    elapsed_in_segment_s = offset_s - segment_start_s
+    # If it ends at minute 20, the full duration is 8 minutes, so progress is 3 / 8.
+    segment_progress = elapsed_in_segment_s / segment_duration_s if segment_duration_s > 0 else 0.0
 
-    # Apply the same fraction to coordinates, elevation, and accumulated distance.
-    lon = _interpolate_linear(geometry[segment_start_index][0], geometry[segment_start_index + 1][0], fraction)
-    lat = _interpolate_linear(geometry[segment_start_index][1], geometry[segment_start_index + 1][1], fraction)
-    elevation_m = _interpolate_elevation(
-        geometry[segment_start_index][2], geometry[segment_start_index + 1][2], fraction
-    )
-    distance_m = _interpolate_linear(
-        cumulative_meters[segment_start_index], cumulative_meters[segment_start_index + 1], fraction
-    )
+    # Progress is 0 at this point and 1 at the next; equal times use this point.
+    lon = _interpolate_linear(geometry[segment_start_index][0], geometry[segment_start_index + 1][0], segment_progress)
+    lat = _interpolate_linear(geometry[segment_start_index][1], geometry[segment_start_index + 1][1], segment_progress)
+    elevation_m = _interpolate_elevation(geometry[segment_start_index][2], geometry[segment_start_index + 1][2], segment_progress)
+    distance_m = _interpolate_linear(cumulative_meters[segment_start_index], cumulative_meters[segment_start_index + 1], segment_progress)
 
     return lon, lat, elevation_m, distance_m
 
 
-def _interpolate_linear(start: float, end: float, fraction: float) -> float:
-    """Return a linear blend: fraction 0 gives start, and fraction 1 gives end."""
-    return start + (end - start) * fraction
+def _interpolate_linear(start: float, end: float, progress: float) -> float:
+    """Return a value between start (progress 0) and end (progress 1)."""
+    return start + (end - start) * progress
 
 
-def _interpolate_elevation(start: float | None, end: float | None, fraction: float) -> float | None:
+def _interpolate_elevation(start: float | None, end: float | None, progress: float) -> float | None:
     """Interpolate elevation in meters, returning None if either endpoint is missing."""
     if start is None or end is None:
         return None
-    return _interpolate_linear(start, end, fraction)
+    return _interpolate_linear(start, end, progress)

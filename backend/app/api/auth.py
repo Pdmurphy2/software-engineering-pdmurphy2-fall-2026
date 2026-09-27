@@ -38,9 +38,7 @@ def register(request: RegisterRequest, response: Response, db: Session = Depends
     # Reject a previously registered email before creating the account.
     existing = db.scalar(select(User).where(User.email == request.email))
     if existing is not None:
-        raise HTTPException(
-            status_code=409, detail={"error": {"code": "EMAIL_TAKEN", "message": "email already registered"}}
-        )
+        raise HTTPException(status_code=409, detail={"error": {"code": "EMAIL_TAKEN", "message": "email already registered"}})
 
     # Hash the password and persist the account within the request transaction.
     user = User(

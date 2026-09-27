@@ -18,8 +18,8 @@ export function StarRating({ value, onRate }: StarRatingProps) {
   if (!onRate) {
     return (
       <span className="star-rating">
-        {stars.map((n) => (
-          <span key={n} className={n <= filledCount ? "star star--filled" : "star"}>
+        {stars.map((starNumber) => (
+          <span key={starNumber} className={starNumber <= filledCount ? "star star--filled" : "star"}>
             ★
           </span>
         ))}
@@ -29,13 +29,13 @@ export function StarRating({ value, onRate }: StarRatingProps) {
 
   return (
     <span className="star-rating star-rating--interactive">
-      {stars.map((n) => (
+      {stars.map((starNumber) => (
         <button
-          key={n}
+          key={starNumber}
           type="button"
-          className={n <= filledCount ? "star star--filled" : "star"}
-          onClick={() => onRate(n)}
-          aria-label={`Rate ${n} star${n === 1 ? "" : "s"}`}
+          className={starNumber <= filledCount ? "star star--filled" : "star"}
+          onClick={() => onRate(starNumber)}
+          aria-label={`Rate ${starNumber} star${starNumber === 1 ? "" : "s"}`}
         >
           ★
         </button>

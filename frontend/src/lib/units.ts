@@ -1,19 +1,19 @@
 /** Convert backend metric values to display units; nullable formatters show an em dash for missing data. */
 
-function metersToFeet(m: number): number {
-  return m * 3.28084;
+function metersToFeet(meters: number): number {
+  return meters * 3.28084;
 }
 
-function kmToMiles(km: number): number {
-  return km / 1.60934;
+function kmToMiles(kilometers: number): number {
+  return kilometers / 1.60934;
 }
 
-function kmhToMph(kmh: number): number {
-  return kmh / 1.60934;
+function kmhToMph(kilometersPerHour: number): number {
+  return kilometersPerHour / 1.60934;
 }
 
-function celsiusToFahrenheit(c: number): number {
-  return (c * 9) / 5 + 32;
+function celsiusToFahrenheit(celsius: number): number {
+  return (celsius * 9) / 5 + 32;
 }
 
 /** Format meters as miles, e.g. "3.1 mi". */
@@ -32,12 +32,12 @@ export function formatTemperature(celsius: number | null): string {
 }
 
 /** Format km/h as mph, or "—" if unknown. */
-export function formatWindGust(kmh: number | null): string {
-  return kmh !== null ? `${kmhToMph(kmh).toFixed(0)} mph` : "—";
+export function formatWindGust(windGustKmh: number | null): string {
+  return windGustKmh !== null ? `${kmhToMph(windGustKmh).toFixed(0)} mph` : "—";
 }
 
-function mmToInches(mm: number): number {
-  return mm / 25.4;
+function mmToInches(millimeters: number): number {
+  return millimeters / 25.4;
 }
 
 /** Format mm/h as in/h, or "None"/"—" for zero/unknown. */

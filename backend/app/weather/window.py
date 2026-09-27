@@ -103,7 +103,11 @@ def evaluate(eta: datetime, forecast: Forecast | None, mode: str) -> WindowResul
     # ADR-006: highest severity wins; ties broken by precip rate, then wind gust.
     worst_slot = max(
         known_slots,
-        key=lambda slot: (slot.severity, slot.raw["precip_rate_mm_h"] or 0, slot.raw["wind_gust_kmh"] or 0),
+        key=lambda slot: (
+            slot.severity,
+            slot.weather_values["precip_rate_mm_h"] or 0,
+            slot.weather_values["wind_gust_kmh"] or 0,
+        ),
     )
 
     # Policy flags missing slots only when the highest known severity is below 2.
@@ -111,15 +115,15 @@ def evaluate(eta: datetime, forecast: Forecast | None, mode: str) -> WindowResul
 
     # Classify resolution using the fetch-relative 48-hour heuristic (ADR-009).
     # Background: CODE_NOTES.md#why-data_quality-is-anchored-to-fetch-time-not-evaluation-time.
-    data_quality = "NATIVE_15" if worst_slot.at <= forecast.fetched_at + _NATIVE_HORIZON else "INTERPOLATED"
+    data_quality = "NATIVE_15" if worst_slot.slot_time <= forecast.fetched_at + _NATIVE_HORIZON else "INTERPOLATED"
 
     return WindowResult(
         severity=worst_slot.severity,
-        worst_slot_at=worst_slot.at,
-        weather_code=worst_slot.raw["weather_code"],
-        temperature_c=worst_slot.raw["temperature_c"],
-        precip_rate_mm_h=worst_slot.raw["precip_rate_mm_h"],
-        wind_gust_kmh=worst_slot.raw["wind_gust_kmh"],
+        worst_slot_at=worst_slot.slot_time,
+        weather_code=worst_slot.weather_values["weather_code"],
+        temperature_c=worst_slot.weather_values["temperature_c"],
+        precip_rate_mm_h=worst_slot.weather_values["precip_rate_mm_h"],
+        wind_gust_kmh=worst_slot.weather_values["wind_gust_kmh"],
         partial_data=partial_data,
         data_quality=data_quality,
         forecast_fetched_at=forecast.fetched_at,
@@ -128,19 +132,25 @@ def evaluate(eta: datetime, forecast: Forecast | None, mode: str) -> WindowResul
 
 @dataclass
 class _Slot:
-    """A slot time, score, and metric values; score and values are None when unknown."""
+    """One forecast time with its severity and metric weather measurements.
 
-    at: datetime
+    Unknown slots keep their time but have no severity or weather values.
+    """
+
+    slot_time: datetime
     severity: int | None
-    raw: dict | None
+    weather_values: dict | None
 
 
-def _evaluate_slot(at: datetime, forecast: Forecast, mode: str) -> _Slot:
+def _evaluate_slot(slot_time: datetime, forecast: Forecast, mode: str) -> _Slot:
     """Score one window slot, or mark it Unknown if its data is missing."""
-    raw = _slot_at(forecast, at)
-    if raw is None or raw["weather_code"] is None:
-        return _Slot(at=at, severity=None, raw=None)  # FR-56: missing data is Unknown, never Clear.
-    return _Slot(at=at, severity=severity.score(raw, mode), raw=raw)
+    weather_values = _slot_at(forecast, slot_time)
+    if weather_values is None or weather_values["weather_code"] is None:
+        # FR-56: missing data is Unknown, never Clear.
+        return _Slot(slot_time=slot_time, severity=None, weather_values=None)
+    return _Slot(
+        slot_time=slot_time, severity=severity.score(weather_values, mode), weather_values=weather_values
+    )
 
 
 def _slot_at(forecast: Forecast, target: datetime) -> dict | None:
@@ -171,10 +181,12 @@ def _slot_at(forecast: Forecast, target: datetime) -> dict | None:
     }
 
 
-def _round_to_nearest_15(dt: datetime) -> datetime:
+def _round_to_nearest_15(timestamp: datetime) -> datetime:
     """Round to the nearest quarter hour, rounding exact halfway cases forward."""
-    elapsed_since_quarter = timedelta(minutes=dt.minute % 15, seconds=dt.second, microseconds=dt.microsecond)
-    quarter_start = dt - elapsed_since_quarter
+    elapsed_since_quarter = timedelta(
+        minutes=timestamp.minute % 15, seconds=timestamp.second, microseconds=timestamp.microsecond
+    )
+    quarter_start = timestamp - elapsed_since_quarter
     if elapsed_since_quarter >= timedelta(minutes=7, seconds=30):
         return quarter_start + timedelta(minutes=15)
     return quarter_start

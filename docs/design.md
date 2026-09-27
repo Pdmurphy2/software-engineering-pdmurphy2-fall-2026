@@ -3,9 +3,10 @@
 **Related:** [Requirements](requirements.md) · [User Stories](user-stories.md) · [Data Sources](data-sources.md) · [Decisions](decisions.md)
 
 > **This week's build vs. this document.** This is the full architecture for the course's larger arc.
-> The one-week solo build implements a slice: driving and hiking (both modes), plain PostgreSQL (no
-> PostGIS — nothing built this week needs a spatial extension), no worker/APScheduler, no auth,
-> accounts, notifications, or admin panel. See `docs/requirements.md` §1.4a for the exact cut list
+> The one-week solo build implements a slice: driving and hiking (both modes), registration/login/
+> logout, and plain PostgreSQL (no PostGIS — nothing built this week needs a spatial extension).
+> Saved trips, preferences, account deletion, notifications, the admin panel, and the
+> worker/APScheduler remain unbuilt. See `docs/requirements.md` §1.4a for the exact cut list
 > and `AGENTS.md` for why the rest of this document stays rather than getting deleted.
 
 ---

@@ -48,7 +48,7 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
     let cancelled = false;
     listFavorites()
       .then((favorites) => {
-        if (!cancelled) setFavoriteIds(new Set(favorites.map((t) => t.id)));
+        if (!cancelled) setFavoriteIds(new Set(favorites.map((trail) => trail.id)));
       })
       .catch(() => {
         if (!cancelled) setFavoriteIds(new Set());
@@ -64,10 +64,10 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
     // CODE_NOTES.md#debounced-search-a-cancelled-flag-in-the-effects-own-cleanup.
     let cancelled = false;
     const timeout = setTimeout(() => {
-      const request = view === "favorites" ? listFavorites() : listTrails(query);
-      request
-        .then((result) => {
-          if (!cancelled) setTrails(result);
+      const pendingTrails = view === "favorites" ? listFavorites() : listTrails(query);
+      pendingTrails
+        .then((loadedTrails) => {
+          if (!cancelled) setTrails(loadedTrails);
         })
         .catch((err) => {
           if (!cancelled) setError(err instanceof TrailsError ? err.message : String(err));
@@ -96,7 +96,9 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
       // Account-switch guard. Background:
       // CODE_NOTES.md#account-switching-a-live-ref-for-handlers-a-cancelled-flag-for-effects.
       if (currentUserRef.current?.id !== requestedBy?.id) return;
-      setTrails((current) => current.map((t) => (t.id === updated.id ? updated : t)));
+      setTrails((currentTrails) =>
+        currentTrails.map((listedTrail) => (listedTrail.id === updated.id ? updated : listedTrail)),
+      );
       setMyRatings((current) => ({ ...current, [trail.id]: stars }));
     } catch (err) {
       if (currentUserRef.current?.id !== requestedBy?.id) return;
@@ -129,7 +131,9 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
           return next;
         });
         // Remove the unfavorited trail now; the list effect's dependencies have not changed.
-        if (view === "favorites") setTrails((current) => current.filter((t) => t.id !== trail.id));
+        if (view === "favorites") {
+          setTrails((currentTrails) => currentTrails.filter((listedTrail) => listedTrail.id !== trail.id));
+        }
       } else {
         await favoriteTrail(trail.id, csrfToken);
         if (currentUserRef.current?.id !== requestedBy?.id) return;
