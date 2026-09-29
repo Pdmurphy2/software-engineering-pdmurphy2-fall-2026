@@ -7,7 +7,8 @@ import httpx
 from app.core.config import settings
 from app.providers.retry import ProviderError, request_with_retry
 
-ORS_BASE_URL = "https://api.openrouteservice.org"
+# HeiGIT hosts routing and geocoding under different service paths.
+HEIGIT_BASE_URL = "https://api.heigit.org"
 
 # ORS's profile name per travel mode.
 _PROFILE_BY_MODE = {
@@ -80,7 +81,7 @@ def geocode(query: str) -> list[Place]:
     """
     # Request a small US-only result list; geocoding uses query-parameter authentication.
     data = _get_with_retry(
-        f"{ORS_BASE_URL}/geocode/search",
+        f"{HEIGIT_BASE_URL}/pelias/v1/search",
         params={"api_key": settings.ors_api_key, "text": query, "boundary.country": "US", "size": 5},
     )
     # Translate GeoJSON longitude-first coordinates into named fields.
@@ -117,7 +118,7 @@ def get_route(origin: tuple[float, float], destination: tuple[float, float], mod
         # Elevation feeds the Tobler hiking-time model; driving doesn't need it.
         body["elevation"] = True
 
-    data = _post_with_retry(f"{ORS_BASE_URL}/v2/directions/{profile}/geojson", body)
+    data = _post_with_retry(f"{HEIGIT_BASE_URL}/openrouteservice/v2/directions/{profile}/geojson", body)
     return _parse_route(data)
 
 

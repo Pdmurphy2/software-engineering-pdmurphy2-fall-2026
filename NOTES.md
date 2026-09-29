@@ -2000,3 +2000,28 @@ Verification: 123 backend tests passed against a disposable PostgreSQL database,
 containers and volume were removed. The frontend's 9 tests and production build passed. Lint exits
 successfully with the existing TrailCatalog state-in-effect warning. A real-browser check and
 Pat's diff review remain before Pat commits; nothing was staged, committed, or pushed by the agent.
+
+## 2026-09-28 — migrate deprecated ORS API host
+
+A documentation audit before Pat's interview found that `backend/app/providers/ors.py` still called
+`api.openrouteservice.org`. HeiGIT deprecated that host, reduced its quota to 10% of the listed plan,
+and announced a September 28 shutoff. The old URL still returned a successful live plan during the
+audit, so its eventual failure was a near-term risk rather than an observed outage.
+
+Added tests for both routing profiles and geocoding URLs; all three failed against the old host for
+the expected URL mismatch. Switched to `api.heigit.org/openrouteservice/v2/directions/...` and
+`api.heigit.org/pelias/v1/search`, keeping request parameters and authentication unchanged. The ten
+ORS adapter tests passed, followed by all 126 backend tests. Through the reloaded local API,
+a live hike plan returned 200 with 12 checkpoints, a live driving plan returned 200 with 4
+checkpoints, and a live `Ouray, CO` place search returned 200 with two matches. Updated
+`docs/data-sources.md` where it described planned quota protection and NWS fallback as running code.
+Pat's pre-existing `App.tsx` formatting change was left untouched. No files were staged or committed.
+
+## 2026-09-28 — hiking-time comparison for interview
+
+Pat asked how our Tobler hiking times compare with ORS's hiking durations and wanted the design
+justification recorded. Added two one-way examples to `CODE_NOTES.md`: a live Blue Lakes route where
+our average pace gave 91.2 minutes versus ORS's 60.0, and the recorded Montrose Riverway route where
+ours gave 36.9 versus ORS's 36.7. The Blue Lakes slow/fast settings gave 113.2/76.2 minutes. These
+examples show the effect of route slope and selected pace, but do not prove either estimate is more
+accurate for a real hiker. This was a documentation-only change.

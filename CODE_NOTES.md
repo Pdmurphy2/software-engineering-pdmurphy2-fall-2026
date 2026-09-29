@@ -447,6 +447,24 @@ gentle downhill grade of -0.05. This implementation clamps grade to ±1 and floo
 If a measurement window has a missing endpoint elevation after smoothing, or zero path distance, it
 uses a flat slope.
 
+### Comparison with ORS hiking durations (2026-09-28)
+
+Both comparisons use the same ORS route for each one-way hike, without rest stops. Blue Lakes was a
+live request on 2026-09-28; Montrose uses the recorded response in
+[ors_hiking_route.json](backend/tests/fixtures/ors_hiking_route.json).
+
+| Route | Distance | ORS duration | Our average-pace estimate |
+| --- | ---: | ---: | ---: |
+| Blue Lakes Trail #201 | 5.00 km | 60.0 min | 91.2 min |
+| Montrose Riverway | 3.06 km | 36.7 min | 36.9 min |
+
+For Blue Lakes, our slow, average, and fast settings gave 113.2, 91.2, and 76.2 minutes. The
+slope-based estimate was longer on this steep route; the two estimates nearly agreed on the flatter
+Montrose route. This illustrates why [ADR-004](docs/decisions.md) uses route elevation and the user's
+selected pace instead of the provider's hiking duration. It does not establish which estimate is
+closer to a real hiker's time. Fitness, trail conditions, and stops matter, and a future ORS route
+could have different geometry or elevations.
+
 ### Why short segments share a slope
 
 Individual route segments can be shorter than five meters. Small elevation differences over such

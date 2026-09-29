@@ -34,6 +34,22 @@ def test_fr8_driving_route_includes_steps_for_the_time_model(monkeypatch):
     assert route.geometry[0][2] is None  # no elevation requested for driving
 
 
+@pytest.mark.parametrize("mode, profile", [("driving", "driving-car"), ("hiking", "foot-hiking")])
+def test_routes_use_the_current_heigit_endpoint(monkeypatch, mode, profile):
+    fixture = _load_fixture("ors_driving_route.json" if mode == "driving" else "ors_hiking_route.json")
+    requested_urls = []
+
+    def capture_post(url, **kwargs):
+        requested_urls.append(url)
+        return httpx.Response(200, json=fixture)
+
+    monkeypatch.setattr(ors.httpx, "post", capture_post)
+
+    ors.get_route(origin=(-107.0, 38.0), destination=(-107.1, 38.1), mode=mode)
+
+    assert requested_urls == [f"https://api.heigit.org/openrouteservice/v2/directions/{profile}/geojson"]
+
+
 def test_route_not_found_raises_instead_of_a_generic_error(monkeypatch):
     # design.md §3 failure policy: routing failure is a real error, not a
     # partial result — this is what makes that possible upstream
@@ -74,6 +90,20 @@ def test_fr1_geocode_returns_real_places_with_label_lat_lon(monkeypatch):
     assert places[0].label == "Ouray County, CO, USA"
     assert places[0].lon == pytest.approx(-107.73885)
     assert places[0].lat == pytest.approx(38.163472)
+
+
+def test_geocode_uses_the_current_heigit_endpoint(monkeypatch):
+    requested_urls = []
+
+    def capture_get(url, **kwargs):
+        requested_urls.append(url)
+        return httpx.Response(200, json=_load_fixture("ors_geocode_ouray.json"))
+
+    monkeypatch.setattr(ors.httpx, "get", capture_get)
+
+    ors.geocode("Ouray, CO")
+
+    assert requested_urls == ["https://api.heigit.org/pelias/v1/search"]
 
 
 def test_geocode_returns_an_empty_list_when_ors_finds_no_matches(monkeypatch):

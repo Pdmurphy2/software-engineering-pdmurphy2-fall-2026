@@ -115,7 +115,7 @@ A route point here is `(lon, lat, elevation_m)`. For either travel mode, the tim
 
 | File | Purpose |
 |---|---|
-| [ors.py](backend/app/providers/ors.py) | Requests routes and place searches from OpenRouteService; parses its responses into route/place objects. |
+| [ors.py](backend/app/providers/ors.py) | Requests routes and place searches through HeiGIT's current OpenRouteService/Pelias paths; parses their responses into route/place objects. |
 | [open_meteo.py](backend/app/providers/open_meteo.py) | Requests batches of 15-minute forecast series from Open-Meteo. |
 | [retry.py](backend/app/providers/retry.py) | Retries temporary transport/status failures for both providers, then raises `ProviderError` if attempts are exhausted. |
 | [__init__.py](backend/app/providers/__init__.py) | Package marker. |

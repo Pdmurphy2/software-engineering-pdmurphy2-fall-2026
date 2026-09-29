@@ -16,6 +16,7 @@ The running app plans driving and hiking trips with routes from openrouteservice
 checkpoints, cached Open-Meteo forecasts, severity scores, a map, and a results timeline. The
 frontend can plan a drive followed by a hike by making two planning requests. Place search, map
 picking, registration/login/logout, and a five-trail catalog with ratings and favorites are built.
+Routing and place search use HeiGIT's current `api.heigit.org` service paths.
 See [REPO_STRUCTURE.md](REPO_STRUCTURE.md) to trace the code and
 [docs/requirements.md §1.4a](docs/requirements.md#14a-this-weeks-build-v1-slice) for requirement IDs.
 
@@ -602,6 +603,12 @@ a repeat request was confirmed served from the database cache (see NOTES.md for 
   render/helper bodies match the prior code; 9 frontend tests, the frontend build, and 123 backend
   tests against an isolated database passed. Lint exits successfully with the existing
   `TrailCatalog` warning. Browser appearance and Pat's diff review remain to be checked.
+
+- ORS endpoint migration (2026-09-28, FR-1, FR-8, FR-10): HeiGIT deprecated
+  `api.openrouteservice.org` and announced a September 28 shutoff. Updated the routing and
+  geocoding URLs to `api.heigit.org` with their separate service prefixes. The request bodies,
+  key handling, response parsing, and public API are unchanged. All 126 backend tests passed;
+  live hiking, driving, and geocoding requests verified the new paths. See `NOTES.md` for the check.
 
 Not built: the stretch items (NWS alerts/fallback, elevation profile, refresh — cut first if the week
 runs short, requirements.md §1.4a). Register/login/logout (FR-38) is now built (chunk 9a); saved

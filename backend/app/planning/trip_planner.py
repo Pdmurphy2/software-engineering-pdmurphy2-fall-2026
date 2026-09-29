@@ -134,9 +134,7 @@ def plan(
 
     for checkpoint in route_checkpoints:
         # Evaluate weather near arrival; a tie keeps the first worst checkpoint.
-        weather_result = window.evaluate(
-            checkpoint.eta, forecasts_by_coord[(checkpoint.lat, checkpoint.lon)], mode=mode
-        )
+        weather_result = window.evaluate(checkpoint.eta, forecasts_by_coord[(checkpoint.lat, checkpoint.lon)], mode=mode)
         if weather_result.severity is None:
             unknown_checkpoints += 1
         elif worst_severity is None or weather_result.severity > worst_severity:

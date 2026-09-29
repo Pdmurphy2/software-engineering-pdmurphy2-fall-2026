@@ -60,10 +60,7 @@ function App() {
   const [includeHikeLeg, setIncludeHikeLeg] = useState(false);
   const [hikeDestinationLat, setHikeDestinationLat] = useState("");
   const [hikeDestinationLon, setHikeDestinationLon] = useState("");
-  const hikeDestinationPoint = useMemo(
-    () => toPoint(hikeDestinationLat, hikeDestinationLon),
-    [hikeDestinationLat, hikeDestinationLon],
-  );
+  const hikeDestinationPoint = useMemo(() => toPoint(hikeDestinationLat, hikeDestinationLon), [hikeDestinationLat, hikeDestinationLon],);
 
   // FR-2: which field the next map click sets, if any. Cleared as soon as
   // a click is applied, so a stray second click doesn't move it again.
