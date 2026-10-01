@@ -55,13 +55,14 @@ for docstrings, block comments, names, and links to background explanations.
   changing only documentation or internal names.
 - Run the real suite before calling a chunk done — there's no CI to catch a skipped run:
   `docker compose run --rm api python -m pytest -v` (see `CLAUDE.md`'s Run and test section).
-- Frontend changes: `npm run build` clean, `npm test` clean, and actually tried in a real browser.
-  Vitest + React Testing Library (added this session, see `NOTES.md`) covers component logic in
-  jsdom — async request-race regressions especially, the bug class an external audit found four
-  separate times before any of it was tested. It does **not** replace a real-browser check: jsdom has
-  no real layout/CSS engine and can't render Leaflet meaningfully, so visual correctness, actual
-  browser APIs, and anything MapView touches still need Pat's confirmation, same as before. Claude
-  still can't verify frontend behavior in a real browser by itself (no headless browser tool).
+- Frontend changes: `npm run build` clean, `npm test` clean, and actually tried in a real browser. Vitest + React Testing Library
+  (added in chunk 14i, see `NOTES.md`) covers component logic in jsdom: the async request-race
+  regressions an external audit found four separate times, plus the account disclosure, results
+  view, and catalog state. `MapView` has focused tests against a mocked Leaflet (camera fits and
+  checkpoint marker events). None of this replaces a real-browser check: jsdom has no layout/CSS
+  engine and can't render Leaflet, so visual correctness and real map interaction still need Pat's
+  confirmation. Claude can't verify frontend behavior in a real browser by itself (no headless
+  browser tool).
 
 ## Secrets
 

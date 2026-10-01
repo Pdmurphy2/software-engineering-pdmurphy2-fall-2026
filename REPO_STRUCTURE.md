@@ -210,6 +210,7 @@ The frontend uses React 19, TypeScript, Vite, and Leaflet. Vite serves it locall
 | File | Purpose |
 |---|---|
 | [AuthBar.tsx](frontend/src/components/AuthBar.tsx) | Header account disclosure with registration/login or signed-in identity/logout controls. |
+| [AuthBar.test.tsx](frontend/src/components/AuthBar.test.tsx) | Account disclosure open/close, login and registration from one form, the 8-character registration minimum, and logout. |
 | [MapView.tsx](frontend/src/components/MapView.tsx) | Leaflet map, route line, checkpoints, endpoint markers, and map-click coordinate picking. Leaflet uses `[lat, lon]`, so route GeoJSON `[lon, lat]` is swapped for display. |
 | [MapView.test.tsx](frontend/src/components/MapView.test.tsx) | Mocked Leaflet checks for endpoint fits, route fits, and checkpoint selection. |
 | [PlaceSearch.tsx](frontend/src/components/PlaceSearch.tsx) | Debounced place suggestions; reports a selected place to its parent. |
@@ -218,6 +219,7 @@ The frontend uses React 19, TypeScript, Vite, and Leaflet. Vite serves it locall
 | [TrailCatalog.tsx](frontend/src/components/TrailCatalog.tsx) | Browses trails and manages account-specific ratings/favorites; selecting a trail fills the trip form. |
 | [TrailCatalog.test.tsx](frontend/src/components/TrailCatalog.test.tsx) | Checks rating/favorite behavior when account or request timing changes. |
 | [TripResults.tsx](frontend/src/components/TripResults.tsx) | Displays a selected leg's map, summary, and checkpoint list, with the full timeline behind Show details; drive-plus-hike results can switch legs. |
+| [TripResults.test.tsx](frontend/src/components/TripResults.test.tsx) | Checkpoint list/map selection, Show details, and switching between drive and hike legs. |
 
 ### `frontend/src/lib/`: display helpers
 

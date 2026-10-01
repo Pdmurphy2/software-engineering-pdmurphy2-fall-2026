@@ -363,7 +363,7 @@ time on more spot checks.
 ---
 
 ## ADR-015: Build driving alongside hiking; supersedes ADR-013
-- **Status:** Accepted
+- **Status:** Accepted; its `TravelTimeModel` paragraph is superseded by ADR-023
 - **Date:** 2026-09-19
 
 ### Context
@@ -656,6 +656,32 @@ happen: "leave it for now... flag it so we come to it eventually."
 - This is a K4 in the field guide's sense — a chosen, named falsehood ("requests to the same key don't
   overlap"), not an unexamined one. Worth naming plainly if asked in an interview: real gap, real fix
   understood, deliberately not spent on for a project with one user at a time.
+
+---
+
+## ADR-023: No `TravelTimeModel` interface; plain mode dispatch in the planner
+- **Status:** Accepted — supersedes ADR-015's `TravelTimeModel` paragraph only (the rest of ADR-015 stands)
+- **Date:** 2026-09-20 (decided in chunk 7a; recorded as an ADR 2026-09-30)
+
+### Context
+ADR-015 said that, with driving and hiking both built, a `TravelTimeModel` interface was justified by
+`AGENTS.md`'s two-real-implementations rule. When the planner was actually written (chunk 7a), the two
+real functions were compared side by side: `driving.cumulative_times(geometry, steps)` and
+`tobler.cumulative_times(geometry, pace)`. Their second arguments differ in meaning, not just in name.
+
+### Decision
+No interface. `trip_planner.plan()` branches on `mode` and calls the matching function. Both return
+the same shape (elapsed seconds at each route point), which is all checkpoint generation needs.
+
+### Alternatives considered
+- A shared interface taking `(geometry, options)`: each implementation would ignore the option it
+  doesn't use, which hides the real difference rather than clarifying it.
+
+### Consequences
+- `docs/design.md` §2 still shows `TravelTimeModel` as a Strategy for the full design; the running
+  build uses the plain dispatch. If a third model with a matching input shape appears, revisit.
+- Reasoning: [NOTES.md](../NOTES.md#planning-mode-dispatch); current explanation:
+  [CODE_NOTES.md](../CODE_NOTES.md#trip-planning-order).
 
 ---
 

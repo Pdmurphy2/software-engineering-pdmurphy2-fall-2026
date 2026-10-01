@@ -303,13 +303,16 @@ counter for the entire submission rather than one per leg. Clearing a displayed 
 invalidating a pending response are related but distinct operations.
 
 The submit button stays disabled until the request sequence finishes. Input changes invalidate its
-responses but do not cancel the network calls; `finally` clears loading even when the response was
-discarded. This prevents an input change from leaving the button disabled indefinitely.
+responses but do not cancel the network calls. `invalidateInFlightRequest()` clears loading itself,
+so an input change never leaves the button disabled. A request's `finally` clears loading only if its
+generation is still current; otherwise an abandoned hike request finishing late would release the
+loading indicator of a newer plan that is still running. `App.test.tsx` reproduces that overlap.
 
 `App.test.tsx` stubs the auth, catalog, and map components to isolate this counter. PlaceSearch stays
 real, but its geocoding function is mocked explicitly. Relying on its empty-query guard to prevent
-network access would make a later query-typing test call the real backend. The existing test checks
-a mode change during a pending request; its control checks that an unchanged form displays results.
+network access would make a later query-typing test call the real backend. For this counter, one test
+changes the mode during a pending request and its control checks that an unchanged form displays
+results; another starts a new plan while an abandoned hike request is still pending.
 
 ### Account switching: a live ref for handlers, a cancelled flag for effects
 

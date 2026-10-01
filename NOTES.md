@@ -2140,3 +2140,27 @@ events, and updated `REPO_STRUCTURE.md` where its results-view tour had gone sta
 tests, the production build, lint, and `git diff --check` pass; lint retains the existing
 TrailCatalog state-in-effect warning. Account disclosure focus, stale-error, and outside-click
 polish remain a separate low-priority pass. No files were staged or committed.
+
+## 2026-09-30 — documentation check
+
+Pat asked for every document to be checked against the code. Baseline: 126 backend tests, 24
+frontend tests in 6 files, the production build, and lint (existing TrailCatalog warning) all pass.
+A script checked every Markdown link and every `CODE_NOTES.md#`/`NOTES.md#` reference in source;
+another compared `REPO_STRUCTURE.md` and the fixtures README against the tracked files.
+
+Dated history in `CLAUDE.md` and this file was left alone; only present-tense claims were changed:
+- ADR-015 still said a `TravelTimeModel` interface was justified, and `AGENTS.md` cited it as the
+  example of a real interface. Chunk 7a reversed that (see the mode-dispatch note above). Added
+  ADR-023 rather than rewriting ADR-015, per the ADR file's own rule; ADR-015's status line now
+  points to it. Corrected `AGENTS.md`'s example and rule wording to match.
+- `CODE_NOTES.md` still said `finally` always clears loading. Since the audit follow-up, only the
+  current generation's `finally` does; `invalidateInFlightRequest()` releases it on input changes.
+- `REPO_STRUCTURE.md` lacked `AuthBar.test.tsx` and `TripResults.test.tsx`; the fixtures README
+  lacked the two geocoding and two Open-Meteo fixtures.
+- `CONTRIBUTING.md` and `CLAUDE.md` described the frontend suite as race tests only.
+- `docs/data-sources.md` omitted connection errors from retryable failures; `docs/design.md` called
+  the UI a single screen and said OSM tiles are unused, while the dev build uses them.
+- README's documentation map and layout omitted `CODE_NOTES.md`, `NOTES.md`, the Makefile, and
+  Compose; `HANDOFF.md` linked a renamed data-sources heading.
+
+No code changed. Nothing was staged or committed.

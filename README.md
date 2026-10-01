@@ -54,6 +54,8 @@ Details, limits, and fallbacks are in [`docs/data-sources.md`](docs/data-sources
 | [`docs/roadmap.md`](docs/roadmap.md) | Milestones, cut line, risks (planning-time; `CLAUDE.md` is authoritative for actual status) |
 | [`AGENTS.md`](AGENTS.md) | How this project's solo Pat+Claude workflow works |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Definition of done, toolchain |
+| [`CODE_NOTES.md`](CODE_NOTES.md) | Longer explanations of difficult code, organized by topic and linked from source comments |
+| [`NOTES.md`](NOTES.md) | Dated development journal: discoveries, gotchas, and the record of each work chunk |
 | [`HANDOFF.md`](HANDOFF.md) | Original project pitch/background — status sections superseded, see the note at its top |
 
 ## Tech stack
@@ -77,12 +79,15 @@ route-weather-planner/
 ├── REPO_STRUCTURE.md       ← study map of the current folders and files
 ├── AGENTS.md               ← how the solo Pat+Claude workflow works
 ├── CONTRIBUTING.md         ← definition of done, toolchain
+├── CODE_NOTES.md           ← topic-based explanations linked from code comments
 ├── NOTES.md                ← running log of discoveries and gotchas
 ├── HANDOFF.md              ← original project pitch/background (status sections superseded)
 ├── .env.example            ← required environment variables
+├── docker-compose.yml      ← PostgreSQL + FastAPI containers
+├── Makefile                ← command shortcuts (make help)
 ├── docs/                   ← all planning and design documents
 ├── backend/                ← FastAPI app, planning engine, provider adapters, tests
-└── frontend/                ← React app
+└── frontend/               ← React app
 ```
 
 For a file-by-file tour of the implemented code, see [`REPO_STRUCTURE.md`](REPO_STRUCTURE.md). For current status and run commands, see [`CLAUDE.md`](CLAUDE.md).
@@ -96,8 +101,10 @@ frontend runs at `http://localhost:5173`; FastAPI's interactive docs are at
 ## Project status
 
 **The current slice supports driving and hiking plans** — real routing, travel time, checkpoints,
-cached forecasts, and severity scoring through the running API. The React frontend has a form, map,
-timeline, optional drive-plus-hike summary, account controls, and a curated trail catalog.
+cached forecasts, and severity scoring through the running API. The React frontend has a planning
+view (map beside the route form or a curated trail catalog) and a results view (map, summary,
+selectable checkpoints, and the full timeline behind Show details), including drive-plus-hike
+results and header account controls.
 See [`CLAUDE.md`](CLAUDE.md) for what's actually built and [`docs/roadmap.md`](docs/roadmap.md)
 for the milestones this was planned against.
 

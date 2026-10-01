@@ -46,7 +46,7 @@ and [reduced its quota](https://ask.openrouteservice.org/t/reducing-the-quota-of
 
 **Attribution:** "© openrouteservice.org by HeiGIT | Map data © OpenStreetMap contributors"
 
-**Failure handling:** Retry transient errors (timeouts, 5xx, 429) up to 3 attempts with backoff. A 403 or other non-retryable provider error becomes a `PROVIDER_ERROR` response from the API; there is no quota guard or routing fallback in the current build.
+**Failure handling:** Retry transient errors (timeouts, connection errors, and HTTP 429, 500, 502, 503, 504) up to 3 attempts with backoff. A 403 or other non-retryable provider error becomes a `PROVIDER_ERROR` response from the API; there is no quota guard or routing fallback in the current build.
 
 **Risk:** Hiking routes depend on OpenStreetMap trail coverage. GPX upload (FR-14) is a planned mitigation, not built yet.
 

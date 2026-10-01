@@ -79,7 +79,7 @@ Limits, endpoints, and failure handling: [`docs/data-sources.md`](docs/data-sour
 ## 6. Next Steps (in order)
 
 1. **Get an openrouteservice API key** and add it to your local `.env`.
-2. **Run the feasibility spike** using the checklist in [`docs/data-sources.md` §5](docs/data-sources.md#5-feasibility-spike-checklist). Save any exploratory scripts in `spikes/` and record findings as new ADRs.
+2. **Run the feasibility spike** using the checklist in [`docs/data-sources.md` §5](docs/data-sources.md#5-original-feasibility-spike-checklist-historical). Save any exploratory scripts in `spikes/` and record findings as new ADRs.
 3. **Resolve pending decisions** listed at the bottom of [`docs/decisions.md`](docs/decisions.md).
 4. **Create the repo skeleton:** FastAPI app, React app, `docker-compose.yml`, Alembic migrations, GitHub Actions CI.
 5. **Create issues** for M1 stories from [`docs/roadmap.md`](docs/roadmap.md), using the story IDs in titles (e.g., `US-7: Driving route and travel time`).

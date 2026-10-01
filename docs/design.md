@@ -150,7 +150,9 @@ classDiagram
 
 **Patterns used**
 - **Adapter:** each external API sits behind an interface, so providers can be replaced or mocked (NFR-16).
-- **Strategy:** `TravelTimeModel` selects driving or hiking time calculation at runtime.
+- **Strategy:** `TravelTimeModel` selects driving or hiking time calculation at runtime. (The running
+  build uses a plain mode branch in `trip_planner.plan()` instead, because the two models take
+  different inputs — see ADR-023.)
 - **Chain of responsibility / fallback:** `ForecastService` tries the primary provider, then the fallback.
 - **Decorator-style guard:** `ProviderGuard` wraps every outbound call with retries, timeouts, usage tracking, and quota enforcement.
 
@@ -784,9 +786,11 @@ Every run writes a `job_runs` row. Jobs are idempotent and safe to re-run.
 
 ## 9. Frontend Design
 
-The pages and component structure below describe the full design. The current React app is a
-single planner screen with a map, results, account controls, and trail catalog. See
-[REPO_STRUCTURE.md](../REPO_STRUCTURE.md) for its actual files.
+The pages and component structure below describe the full design. The current React app is one
+page without client-side routes: a planning view (map beside the route form or trail catalog) and,
+after a plan completes, a results view (map, summary, selectable checkpoints, full timeline behind
+Show details). Account controls sit in the header. See [REPO_STRUCTURE.md](../REPO_STRUCTURE.md)
+for its actual files.
 
 ### 9.1 Pages
 
@@ -831,7 +835,7 @@ On mobile, the summary stays on top, and the map and timeline become tabs.
 | `src/hooks/` | Data fetching and state (TanStack Query) |
 | `src/lib/` | Unit conversion, time formatting, severity display helpers |
 
-Map tiles come from a tile provider with a free tier chosen during the spike. OpenStreetMap's own tile servers are not used for application traffic, per their usage policy.
+Map tiles come from a tile provider with a free tier chosen during the spike. OpenStreetMap's own tile servers are not used for application traffic, per their usage policy. (The current development build does use Leaflet with OpenStreetMap's standard raster tiles, confirmed with Pat on 2026-09-19; see CLAUDE.md's Stack section. Given OSM's tile usage policy, a public deployment would need a different provider.)
 
 ---
 

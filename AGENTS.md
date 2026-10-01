@@ -84,9 +84,11 @@ shortening source comments; reading an external note should be optional for unde
 
 One week, solo. Every abstraction has to earn its place:
 
-- Build an interface only where there are two real implementations or a stated fallback (e.g.
-  `TravelTimeModel` has driving and hiking; that's real). Don't build one for something with a single
-  implementation and no near-term second one.
+- Build an interface only where there are two real implementations or a stated fallback, and only
+  when they genuinely share a shape. Driving and hiking time are two real implementations, but
+  `driving.cumulative_times(geometry, steps)` and `tobler.cumulative_times(geometry, pace)` take
+  different arguments, so `trip_planner.plan()` uses a plain mode dispatch instead (ADR-023). Don't
+  build one for something with a single implementation and no near-term second one.
 - No speculative structure: no config value nobody varies, no layer for a requirement that isn't in
   `docs/requirements.md`.
 - Registration, login, and logout (FR-38) are built. Saved trips, preferences, account deletion,

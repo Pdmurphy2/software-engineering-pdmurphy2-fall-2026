@@ -624,6 +624,15 @@ a repeat request was confirmed served from the database cache (see NOTES.md for 
   A later audit also caught an old hike request releasing a newer request's loading indicator;
   the generation guard now covers that cleanup.
 
+- Documentation check (2026-09-30): re-verified the docs against the code (126 backend tests,
+  24 frontend tests in 6 files, build, and lint with the known `TrailCatalog` warning) and a
+  link/anchor checker. Fixed present-tense drift only; dated history above is left as written.
+  Recorded the `TravelTimeModel` reversal as ADR-023, since ADR-015 still called the interface
+  justified and `AGENTS.md` cited it as an example. Also corrected `CODE_NOTES.md`'s loading-state
+  description, missing test/fixture rows, the frontend-testing scope, retry conditions, the
+  design's frontend and tile notes, README's doc map, and one broken `HANDOFF.md` anchor. No code
+  changed.
+
 Not built: the stretch items (NWS alerts/fallback, elevation profile, refresh — cut first if the week
 runs short, requirements.md §1.4a). Register/login/logout (FR-38) is now built (chunk 9a); saved
 trips, preferences, account deletion, notifications, admin panel, rate limiting (NFR-11), and a worker
@@ -657,8 +666,9 @@ above accurate in the same pass as each new chunk.
   are not — `docs/design.md` still specifies them for the full version.
 - Frontend testing (chunk 14i): Vitest + React Testing Library + jsdom, added after four rounds of an
   external audit finding the same bug class (unguarded async requests/effects) that had zero automated
-  coverage. Scoped deliberately — regression tests for the specific races already found, not a
-  test-everything pass. jsdom has no real layout engine and can't meaningfully render Leaflet, so
+  coverage. It started as regression tests for those races and now also covers the account
+  disclosure, results view, and catalog state — still not a test-everything pass. jsdom has no real
+  layout engine and can't meaningfully render Leaflet, so
   `MapView` is stubbed out in tests that don't need Leaflet; its camera requests and checkpoint
   marker events have focused mocked-Leaflet tests. Visual/CSS correctness and real map interaction
   still need a browser.
