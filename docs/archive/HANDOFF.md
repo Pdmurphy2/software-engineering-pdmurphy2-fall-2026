@@ -1,10 +1,10 @@
 # Project Handoff
 
-> **Archived planning handoff.** Start with [CLAUDE.md](CLAUDE.md) for what runs today and how to
-> start it, then [REPO_STRUCTURE.md](REPO_STRUCTURE.md) to trace the code. This file records the
+> **Archived planning handoff** (moved to `docs/archive/` on 2026-09-30). Start with [CLAUDE.md](../../CLAUDE.md) for what runs today and how to
+> start it, then [REPO_STRUCTURE.md](../../REPO_STRUCTURE.md) to trace the code. This file records the
 > original project pitch and planning assumptions. Some services and components in sections 1–4
 > were never built; sections 5–11 are historical and should not be used for current status, paths,
-> or next steps. The solo working agreement is in [AGENTS.md](AGENTS.md).
+> or next steps. The solo working agreement is in [AGENTS.md](../../AGENTS.md).
 
 _Last updated: 2026-09-15 · Phase: Planning complete, feasibility spike next_
 
@@ -29,7 +29,7 @@ _Last updated: 2026-09-15 · Phase: Planning complete, feasibility spike next_
 3. The instructor was confident in driving time estimates but not in API-provided hiking times, so driving became primary and hiking uses our own calculation.
 4. The instructor identified securing reliable, queryable data as the main challenge, which shaped the provider, caching, and fallback design.
 
-Decisions and their reasoning are recorded in [`docs/decisions.md`](docs/decisions.md).
+Decisions and their reasoning are recorded in [`docs/decisions.md`](../decisions.md).
 
 ---
 
@@ -37,13 +37,13 @@ Decisions and their reasoning are recorded in [`docs/decisions.md`](docs/decisio
 
 | Concept | Short explanation | Details |
 |---|---|---|
-| Checkpoint | A point on the route with an ETA, placed every 15 minutes of travel | [Design §4.3](docs/design.md#43-checkpoint-generation) |
-| Weather window | Forecast slots at ETA − 15, ETA, ETA + 15 (after rounding ETA) | [Design §4.5](docs/design.md#45-weather-window-evaluation) |
-| Severity | 0 Clear → 4 Dangerous, or Unknown | [Design §5](docs/design.md#5-severity-model) |
-| Data quality | Native 15-min / interpolated / hourly fallback / unavailable | [Design §4.4](docs/design.md#44-forecast-retrieval-and-caching) |
-| Tobler's function | Hiking speed from slope: `6·exp(−3.5·|slope+0.05|)` km/h | [Design §4.2](docs/design.md#42-hiking-travel-time-toblers-hiking-function) |
-| Forecast cell | ~2 km grid square; nearby checkpoints share one cached forecast | [Design §4.4](docs/design.md#44-forecast-retrieval-and-caching) |
-| ProviderGuard | Wrapper for every external call: retries, usage tracking, quota protection | [Design §2](docs/design.md#2-backend-module-structure) |
+| Checkpoint | A point on the route with an ETA, placed every 15 minutes of travel | [Design §4.3](../design.md#43-checkpoint-generation) |
+| Weather window | Forecast slots at ETA − 15, ETA, ETA + 15 (after rounding ETA) | [Design §4.5](../design.md#45-weather-window-evaluation) |
+| Severity | 0 Clear → 4 Dangerous, or Unknown | [Design §5](../design.md#5-severity-model) |
+| Data quality | Native 15-min / interpolated / hourly fallback / unavailable | [Design §4.4](../design.md#44-forecast-retrieval-and-caching) |
+| Tobler's function | Hiking speed from slope: `6·exp(−3.5·|slope+0.05|)` km/h | [Design §4.2](../design.md#42-hiking-travel-time-toblers-hiking-function) |
+| Forecast cell | ~2 km grid square; nearby checkpoints share one cached forecast | [Design §4.4](../design.md#44-forecast-retrieval-and-caching) |
+| ProviderGuard | Wrapper for every external call: retries, usage tracking, quota protection | [Design §2](../design.md#2-backend-module-structure) |
 
 **Golden rule:** missing data is **Unknown**, never **Clear**.
 
@@ -57,7 +57,7 @@ Decisions and their reasoning are recorded in [`docs/decisions.md`](docs/decisio
 | Open-Meteo | 15-minute forecasts | Nothing; non-commercial use only; attribution |
 | NWS API | Alerts and backup hourly forecasts | A descriptive `User-Agent` with a contact email |
 
-Limits, endpoints, and failure handling: [`docs/data-sources.md`](docs/data-sources.md).
+Limits, endpoints, and failure handling: [`docs/data-sources.md`](../data-sources.md).
 
 **Don't burn quotas in tests.** Use recorded fixtures in `backend/tests/fixtures/`. Only contract tests call live APIs.
 
@@ -79,10 +79,10 @@ Limits, endpoints, and failure handling: [`docs/data-sources.md`](docs/data-sour
 ## 6. Next Steps (in order)
 
 1. **Get an openrouteservice API key** and add it to your local `.env`.
-2. **Run the feasibility spike** using the checklist in [`docs/data-sources.md` §5](docs/data-sources.md#5-original-feasibility-spike-checklist-historical). Save any exploratory scripts in `spikes/` and record findings as new ADRs.
-3. **Resolve pending decisions** listed at the bottom of [`docs/decisions.md`](docs/decisions.md).
+2. **Run the feasibility spike** using the checklist in [`docs/data-sources.md` §5](../data-sources.md#5-original-feasibility-spike-checklist-historical). Save any exploratory scripts in `spikes/` and record findings as new ADRs.
+3. **Resolve pending decisions** listed at the bottom of [`docs/decisions.md`](../decisions.md).
 4. **Create the repo skeleton:** FastAPI app, React app, `docker-compose.yml`, Alembic migrations, GitHub Actions CI.
-5. **Create issues** for M1 stories from [`docs/roadmap.md`](docs/roadmap.md), using the story IDs in titles (e.g., `US-7: Driving route and travel time`).
+5. **Create issues** for M1 stories from [`docs/roadmap.md`](../roadmap.md), using the story IDs in titles (e.g., `US-7: Driving route and travel time`).
 6. **Start M1:** ORS adapter → ProviderGuard → driving time model → checkpoint generator, each with unit tests.
 
 ---
@@ -156,4 +156,4 @@ route-weather-planner/
 ## 11. Original maintenance note (superseded)
 
 At planning time, this handoff was meant to track milestone status and next steps. Those now live in
-[CLAUDE.md](CLAUDE.md); the implemented file map lives in [REPO_STRUCTURE.md](REPO_STRUCTURE.md).
+[CLAUDE.md](../../CLAUDE.md); the implemented file map lives in [REPO_STRUCTURE.md](../../REPO_STRUCTURE.md).

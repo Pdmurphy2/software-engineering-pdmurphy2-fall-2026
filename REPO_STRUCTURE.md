@@ -39,7 +39,6 @@ The browser runs the React frontend. It sends HTTP requests to the FastAPI backe
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development, testing, documentation, and review workflow. |
 | [CODE_NOTES.md](CODE_NOTES.md) | Longer topic-based explanations and worked examples for difficult code. |
 | [NOTES.md](NOTES.md) | Chronological journal of discoveries, gotchas, and work chunks. |
-| [HANDOFF.md](HANDOFF.md) | Archived project pitch and planning snapshot; use `CLAUDE.md` for current status. |
 | [docker-compose.yml](docker-compose.yml) | Starts PostgreSQL (`db`) and the FastAPI server (`api`); the frontend runs locally with Vite. |
 | [Makefile](Makefile) | Shortcuts for common Docker, frontend, database, and test commands; `make help` lists them. |
 | [.env.example](.env.example) | Names and sample values for local environment variables; copy it to the ignored `.env` and supply the ORS key. |
@@ -242,6 +241,8 @@ These documents explain requirements and choices. Some describe the larger plann
 | [data-sources.md](docs/data-sources.md) | External data providers, limits, and feasibility findings. |
 | [decisions.md](docs/decisions.md) | Architecture Decision Records: important choices, reasons, and alternatives. |
 | [roadmap.md](docs/roadmap.md) | Original milestones and risks; its old status log is not the current build status. |
+| [build-history.md](docs/build-history.md) | Chunk-by-chunk record of what was built, the decisions made, and how each piece was verified. |
+| [archive/HANDOFF.md](docs/archive/HANDOFF.md) | Archived project pitch and planning snapshot; use `CLAUDE.md` for current status. |
 
 ## A practical reading order
 

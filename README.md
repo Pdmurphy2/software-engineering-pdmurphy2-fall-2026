@@ -52,11 +52,26 @@ Details, limits, and fallbacks are in [`docs/data-sources.md`](docs/data-sources
 | [`docs/data-sources.md`](docs/data-sources.md) | Every external API, its limits, and how we use it |
 | [`docs/decisions.md`](docs/decisions.md) | Architecture Decision Records (why we chose what we chose) |
 | [`docs/roadmap.md`](docs/roadmap.md) | Milestones, cut line, risks (planning-time; `CLAUDE.md` is authoritative for actual status) |
+| [`docs/build-history.md`](docs/build-history.md) | Chunk-by-chunk record of what was built, the decisions made, and how each piece was verified |
 | [`AGENTS.md`](AGENTS.md) | How this project's solo Pat+Claude workflow works |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Definition of done, toolchain |
 | [`CODE_NOTES.md`](CODE_NOTES.md) | Longer explanations of difficult code, organized by topic and linked from source comments |
 | [`NOTES.md`](NOTES.md) | Dated development journal: discoveries, gotchas, and the record of each work chunk |
-| [`HANDOFF.md`](HANDOFF.md) | Original project pitch/background — status sections superseded, see the note at its top |
+| [`docs/archive/HANDOFF.md`](docs/archive/HANDOFF.md) | Original project pitch/background — status sections superseded, see the note at its top |
+
+### Mapping to the course field guide
+
+The [course field guide](https://wmacevoy.github.io/software-engineering-wmacevoy-fall-2026/software-engineering-field-guide.html)
+names a few core documents. Here is where each one lives in this repository:
+
+| Field guide document | Purpose | In this repository |
+|---|---|---|
+| REQUIREMENTS | What must be observably true | [`docs/requirements.md`](docs/requirements.md) (FR/NFR IDs that tests are named after) |
+| DESIGN | How the system meets the requirements | [`docs/design.md`](docs/design.md), with decisions in [`docs/decisions.md`](docs/decisions.md) |
+| QUEUE | What is being worked on and what remains | [`CLAUDE.md`](CLAUDE.md)'s Current build, plus the built/cut lists in [requirements §1.4a](docs/requirements.md#14a-this-weeks-build-v1-slice) |
+| FINDINGS | What was learned the expensive way | [`NOTES.md`](NOTES.md) (dated journal), [`CODE_NOTES.md`](CODE_NOTES.md) (by code topic), and [`docs/build-history.md`](docs/build-history.md) |
+| AGENTS | Working agreement for AI-assisted work | [`AGENTS.md`](AGENTS.md) |
+| CONTRIBUTING | How a change is accepted | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 
 ## Tech stack
 
@@ -81,11 +96,10 @@ route-weather-planner/
 ├── CONTRIBUTING.md         ← definition of done, toolchain
 ├── CODE_NOTES.md           ← topic-based explanations linked from code comments
 ├── NOTES.md                ← running log of discoveries and gotchas
-├── HANDOFF.md              ← original project pitch/background (status sections superseded)
 ├── .env.example            ← required environment variables
 ├── docker-compose.yml      ← PostgreSQL + FastAPI containers
 ├── Makefile                ← command shortcuts (make help)
-├── docs/                   ← all planning and design documents
+├── docs/                   ← requirements, design, decisions, build history (archive/ holds HANDOFF.md)
 ├── backend/                ← FastAPI app, planning engine, provider adapters, tests
 └── frontend/               ← React app
 ```

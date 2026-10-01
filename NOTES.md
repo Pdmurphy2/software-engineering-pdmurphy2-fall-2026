@@ -2164,3 +2164,14 @@ Dated history in `CLAUDE.md` and this file was left alone; only present-tense cl
   Compose; `HANDOFF.md` linked a renamed data-sources heading.
 
 No code changed. Nothing was staged or committed.
+
+## 2026-09-30 — documentation reorganization
+
+A classmate mentioned the professor weighs the documentation, and `CLAUDE.md`, the "start here"
+file, was 700 lines, about 590 of them chunk history. Pat approved three moves: the Build history
+section went verbatim to `docs/build-history.md`; `HANDOFF.md` moved to `docs/archive/`; and the
+README gained a table mapping the field guide's REQUIREMENTS/DESIGN/QUEUE/FINDINGS/AGENTS/
+CONTRIBUTING to this repository's files. The history's closing paragraph listed the database-race
+gap (ADR-022), which Current build lacked, so Current build now names it. The link checker now
+includes untracked files and reports every link resolving. Historical mentions of `HANDOFF.md` in
+this journal and the build history were left as written. Nothing was staged or committed.
