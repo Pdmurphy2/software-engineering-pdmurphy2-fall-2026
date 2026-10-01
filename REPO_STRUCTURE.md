@@ -15,7 +15,7 @@ The browser runs the React frontend. It sends HTTP requests to the FastAPI backe
 5. [planning/checkpoints.py](backend/app/planning/checkpoints.py) places checkpoints at departure, regular 15-minute travel-time offsets, and arrival. It removes a checkpoint less than two minutes before arrival, so trips under two minutes have only an arrival checkpoint. It interpolates a position between route points when a target time falls between them.
 6. [weather/forecast_service.py](backend/app/weather/forecast_service.py) reuses cached forecasts or calls [providers/open_meteo.py](backend/app/providers/open_meteo.py). Weather coordinates are passed as `(latitude, longitude)`.
 7. [weather/window.py](backend/app/weather/window.py) examines the forecast slots before, at, and after the rounded checkpoint ETA. [weather/severity.py](backend/app/weather/severity.py) scores each usable slot; the worst becomes the checkpoint result. Missing usable weather is **Unknown**, never Clear.
-8. The API returns route, summary, and checkpoint data. [App.tsx](frontend/src/App.tsx) stores the result; [MapView.tsx](frontend/src/components/MapView.tsx) draws the route, and [TripResults.tsx](frontend/src/components/TripResults.tsx) renders the summary and timeline.
+8. The API returns route, summary, and checkpoint data. [App.tsx](frontend/src/App.tsx) stores the result; [TripResults.tsx](frontend/src/components/TripResults.tsx) shows a map, summary, and linked checkpoint list, with the full timeline behind Show details. [MapView.tsx](frontend/src/components/MapView.tsx) draws both the planning and results maps.
 
 **Registering an account:** [AuthBar.tsx](frontend/src/components/AuthBar.tsx) calls [api/auth.ts](frontend/src/api/auth.ts); FastAPI matches the route in [api/auth.py](backend/app/api/auth.py). The `request: RegisterRequest` annotation tells FastAPI to validate JSON with the Pydantic class in [auth_schemas.py](backend/app/api/auth_schemas.py) before calling `register()`. The handler creates a SQLAlchemy `User`, the database session commits successful work, and `UserOut` defines the public ID/email response. Login cookies are sent with that response.
 
@@ -189,7 +189,7 @@ The frontend uses React 19, TypeScript, Vite, and Leaflet. Vite serves it locall
 |---|---|
 | [main.tsx](frontend/src/main.tsx) | Mounts `App` into the HTML root inside React `StrictMode`. |
 | [App.tsx](frontend/src/App.tsx) | Owns trip form, planning requests, and result state; submits one plan or a drive followed by a hike. |
-| [App.test.tsx](frontend/src/App.test.tsx) | Checks stale planning responses and the drive-plus-hike result when weather is Unknown. |
+| [App.test.tsx](frontend/src/App.test.tsx) | Checks planning request races, catalog state across views, and drive-plus-hike results. |
 | [App.css](frontend/src/App.css) | App-specific layout and component styling. |
 | [index.css](frontend/src/index.css) | Global page styles. |
 | [setupTests.ts](frontend/src/setupTests.ts) | Adds DOM-specific assertions to Vitest tests. |
@@ -209,14 +209,15 @@ The frontend uses React 19, TypeScript, Vite, and Leaflet. Vite serves it locall
 
 | File | Purpose |
 |---|---|
-| [AuthBar.tsx](frontend/src/components/AuthBar.tsx) | Registration/login form or signed-in identity/logout controls. |
+| [AuthBar.tsx](frontend/src/components/AuthBar.tsx) | Header account disclosure with registration/login or signed-in identity/logout controls. |
 | [MapView.tsx](frontend/src/components/MapView.tsx) | Leaflet map, route line, checkpoints, endpoint markers, and map-click coordinate picking. Leaflet uses `[lat, lon]`, so route GeoJSON `[lon, lat]` is swapped for display. |
+| [MapView.test.tsx](frontend/src/components/MapView.test.tsx) | Mocked Leaflet checks for endpoint fits, route fits, and checkpoint selection. |
 | [PlaceSearch.tsx](frontend/src/components/PlaceSearch.tsx) | Debounced place suggestions; reports a selected place to its parent. |
 | [PlaceSearch.test.tsx](frontend/src/components/PlaceSearch.test.tsx) | Place selection and stale-search-response tests. |
 | [StarRating.tsx](frontend/src/components/StarRating.tsx) | Displays/selects a trail's star rating. |
 | [TrailCatalog.tsx](frontend/src/components/TrailCatalog.tsx) | Browses trails and manages account-specific ratings/favorites; selecting a trail fills the trip form. |
 | [TrailCatalog.test.tsx](frontend/src/components/TrailCatalog.test.tsx) | Checks rating/favorite behavior when account or request timing changes. |
-| [TripResults.tsx](frontend/src/components/TripResults.tsx) | Displays a plan's summary and weather timeline, plus combined totals and a separate map for an added hike. |
+| [TripResults.tsx](frontend/src/components/TripResults.tsx) | Displays a selected leg's map, summary, and checkpoint list, with the full timeline behind Show details; drive-plus-hike results can switch legs. |
 
 ### `frontend/src/lib/`: display helpers
 

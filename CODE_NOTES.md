@@ -248,7 +248,9 @@ independent of future ORM changes. No seed values or migration operations change
 
 The API returns each trail's aggregate rating, not the current user's individual rating. The
 frontend records “Your rating” locally after a successful mutation and clears it on account changes
-or reload. The favorites endpoint supplies both the favorite-button id set and the favorites view.
+or reload. The catalog stays mounted while hidden by the route panel or results, so switching views
+does not clear its local search, tab, or ratings. The favorites endpoint supplies both the
+favorite-button id set and the favorites view.
 That view shows all favorites and ignores the public catalog's search text.
 
 Removing a favorite updates the visible list immediately because the list effect's query, view, and
@@ -355,12 +357,16 @@ creates the map in an effect with no dependencies, draws routes and markers in a
 attaches the click listener separately. A callback change now refreshes the listener rather than
 recreating the map. Stable coordinate objects also avoid unnecessary drawing-effect runs.
 
-Map cleanup resets `didInitialFitRef` along with the map instance. Development StrictMode can
-repeat effect setup and cleanup while preserving refs and state, so a recreated map needs its own
-initial fit. Before a route exists, endpoint markers trigger that fit only once; later pin changes
-preserve the camera. While a route exists, the drawing effect fits its bounds whenever it reruns.
-The additional hike marker is drawn outside that route/picker branch so it remains visible over a
-driving route. Checkpoint circles avoid requiring marker-icon assets for those weather markers.
+Map cleanup resets its camera refs along with the map instance. Development StrictMode can repeat
+effect setup and cleanup while preserving refs and state, so a recreated map needs its own initial
+fit. Before a route exists, `App` increments `mapFitRequest` after a place or catalog selection and
+when a changed coordinate field loses focus. `MapView` fits the available endpoints initially and
+whenever that request changes. A map click updates its marker without changing the request, keeping
+the user's camera position. If no endpoints are valid, it waits until one becomes valid to fit.
+Once a route exists, `MapView` fits each new route object once. Selecting a checkpoint pans to its
+marker without changing the zoom. The additional hike marker is drawn outside the route/picker
+branch so it remains visible over a driving route. Checkpoint circles avoid requiring marker-icon
+assets for those weather markers.
 
 Origin or primary-destination changes clear both displayed plans because an additional hike begins
 at the drive's destination. Changing only the additional hike's destination preserves the displayed

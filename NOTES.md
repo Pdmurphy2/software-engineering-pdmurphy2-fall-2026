@@ -2025,3 +2025,118 @@ our average pace gave 91.2 minutes versus ORS's 60.0, and the recorded Montrose 
 ours gave 36.9 versus ORS's 36.7. The Blue Lakes slow/fast settings gave 113.2/76.2 minutes. These
 examples show the effect of route slope and selected pace, but do not prove either estimate is more
 accurate for a real hiker. This was a documentation-only change.
+
+
+## 2026-09-29 — planning layout, first UI pass
+
+Pat approved a two-view direction: a map-led planning view and a later results view with a
+summary and compact checkpoint list beside the map, plus the existing full timeline behind
+a Details control. The map belongs on the left. This pass addresses the planning side of
+FR-1/2 and FR-61/63: the catalog now opens within the planner instead of occupying the top
+of the page, choosing a trail returns to the filled route form, and the map stays visible
+beside the inputs on wide screens. The header also places account controls to the right;
+a compact account disclosure is still for a later pass.
+
+A new App test first failed because Browse trails did not exist, then passed after the UI
+change. App tests, build, and lint passed; lint retained its pre-existing TrailCatalog
+state-in-effect warning. Map camera behavior is still unchanged: endpoint markers update,
+but an unplanned map fits them only on its initial display, so a later place selection may
+be off-screen. Handle that alongside map/result interaction in a later pass. Pat's diff
+review is pending; nothing was staged or committed.
+
+
+## 2026-09-29 — compact account control in the header
+
+Pat reviewed the planning-layout diff and approved continuing. The next small FR-38 UI pass
+replaced the always-visible login/register form with a native disclosure in the top-right
+header. Its panel contains the existing login, registration, and logout actions; successful
+actions close the panel. The email and password fields now have visible labels. This changes
+presentation only, not the auth API or cookie flow.
+
+Three new AuthBar tests first failed because the disclosure did not exist. After the change,
+all 13 frontend tests, the production build, and lint passed; lint still reports the existing
+TrailCatalog state-in-effect warning. The results view, full-table Details control,
+checkpoint/map selection, and map camera updates remain for later passes. Pat's diff review
+is pending; nothing was staged or committed.
+
+## 2026-09-30 — separate results view and checkpoint selection
+
+Pat reviewed the compact account control and approved continuing. This pass moves a completed
+plan to a results view: route map on the left, selected leg summary and compact checkpoint list
+on the right, and the original full weather table behind Show details below both columns.
+For drive plus hike, the combined totals remain visible while Drive/Hike switches the map,
+leg summary, checkpoint list, and detailed table together. Selecting a checkpoint in the
+list highlights and centers its map marker; clicking a map marker selects that checkpoint
+in the list. Plan another route returns to the previous form inputs. A completed drive
+stays visible if the additional hike request fails.
+
+Tests for the new view initially failed because its controls did not exist. All 17 frontend
+tests, the production build, and lint now pass; lint still reports the existing
+TrailCatalog state-in-effect warning. No browser visual check was available in this
+environment. The planning map still fits unplanned endpoints only on its initial display;
+a completed place or catalog selection can leave a new marker off-screen. That camera
+behavior remains for the next pass. Pat's diff review is pending; nothing was staged or
+committed.
+
+## 2026-09-30 — planning map refits after completed form choices
+
+Pat approved continuing after the results view. The planning map now fits the available endpoint
+markers after a place search, catalog trail choice, or changed coordinate field loses focus. Merely
+leaving an unchanged field does not reset the zoom. A map pick still leaves the camera where the
+user positioned it. The map also waits to perform its first fit until at least one endpoint is
+valid. This completes the planned map camera follow-up for
+FR-1/2 and FR-63.
+
+The new map test and App behavior test initially failed for the missing refit request. Both pass
+after the change. All 19 frontend tests, the production build, and lint passed; lint still reports
+the existing TrailCatalog state-in-effect warning. No browser visual check was available in this
+environment. Pat's diff review is pending; nothing was staged or committed.
+
+## 2026-09-30 — account actions at the bottom of the disclosure
+
+Pat's browser review caught two Log in controls in the account panel. FR-38's Log in and Register
+are now the two submit buttons below the shared email and password fields. The chosen button
+selects the API call. Registration still requires eight password characters; login accepts an
+existing shorter password. New tests first failed on the duplicate controls, then passed with
+the revised form. All 21 frontend tests, the production build, and lint pass; lint retains the
+existing TrailCatalog state-in-effect warning. Pat's diff review remains; nothing was staged or
+committed.
+
+## 2026-09-30 — Montrose to Delta planning crash
+
+The screenshot's `TypeError: Failed to fetch` came from an unhandled backend exception, not an
+unreachable API. The API and database were healthy, but container logs showed a 500 from
+`severity._weather_code_severity`: the local line read `p.get(code, 0)` even though the lookup
+table is `_WEATHER_CODE_SEVERITY`. The existing nine severity tests all failed with the same
+`NameError`. Restoring the table name made them pass; this returns the line to its tracked version,
+so `severity.py` has no remaining diff. The full backend suite passed (126 tests). A live request
+with the screenshot's Montrose and Delta coordinates returned HTTP 200 with four checkpoints.
+No files were staged or committed.
+
+## 2026-09-30 — drive then hike field order
+
+Pat's browser review showed the optional Hike Destination above the drive's Origin and
+Destination. Moved the continuation checkbox and Hike Destination below those two fields, so
+the form reads as drive A to B, then optionally hike B to C (ADR-015). The handoff explanation
+stays inside Hike Destination. This changes presentation order only; the request construction,
+map picks, and validation still use the same fields. All seven App tests, the production build,
+and `git diff --check` pass. Pat's diff review remains; nothing was staged or committed.
+
+## 2026-09-30 — audit follow-up before the UI commit
+
+Pat shared Claude's read-only audit. The catalog really did unmount on each panel switch and on
+results, losing its search, tab, and local “Your rating” feedback. A new App test first failed when
+switching panels, then passed after the planner page kept its catalog mounted while hidden. The
+planning Leaflet map still remounts on returning from results so it can size itself normally.
+
+The audit also found that an abandoned hike request could clear a newer plan's loading indicator.
+A new overlapping-request test reproduced that failure. Input changes now release their obsolete
+request's loading state, and a request's `finally` only clears loading if its generation is still
+current. A results test first failed for the missing hike-destination prop; the drive map now
+receives that marker again, while the Hike tab uses its own route. Updated `CLAUDE.md` and
+`CODE_NOTES.md` to describe the current UI and catalog lifetime. Browser checks of map interaction
+and layout remain for Pat. Added a mocked-Leaflet test for route refits and checkpoint marker
+events, and updated `REPO_STRUCTURE.md` where its results-view tour had gone stale. All 24 frontend
+tests, the production build, lint, and `git diff --check` pass; lint retains the existing
+TrailCatalog state-in-effect warning. Account disclosure focus, stale-error, and outside-click
+polish remain a separate low-priority pass. No files were staged or committed.

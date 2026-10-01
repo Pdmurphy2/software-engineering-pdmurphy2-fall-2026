@@ -1,5 +1,5 @@
 /** Optional account sign-in, registration, and logout controls. */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AuthError, login, logout, register } from "../api/auth";
 import type { UserOut } from "../api/authTypes";
 
@@ -8,26 +8,39 @@ interface AuthBarProps {
   onAuthChange: (user: UserOut | null) => void;
 }
 
-/** Show credentials when signed out, or the account identity and logout when signed in. */
+/** Keep account actions in a compact header disclosure. */
 export function AuthBar({ user, onAuthChange }: AuthBarProps) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const detailsRef = useRef<HTMLDetailsElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  /** Authenticate, report the account to the parent, and clear credentials on success. */
+  /** Close the account panel after a successful account action. */
+  function closePanel() {
+    if (detailsRef.current) detailsRef.current.open = false;
+  }
+
+  /** Run the action chosen by the submit button, then clear credentials on success. */
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    // The clicked submit button chooses the action; Enter defaults to the first (Log in).
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const action = submitter?.value === "register" ? "register" : "login";
+    if (action === "register" && password.length < 8) {
+      setError("Registration password must be at least 8 characters.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const account = mode === "login" ? await login(email, password) : await register(email, password);
+      const account = action === "login" ? await login(email, password) : await register(email, password);
       onAuthChange(account);
       setEmail("");
       setPassword("");
+      closePanel();
     } catch (err) {
-      setError(err instanceof AuthError ? `${err.code}: ${err.message}` : String(err));
+      setError(err instanceof AuthError ? err.code + ": " + err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -40,63 +53,53 @@ export function AuthBar({ user, onAuthChange }: AuthBarProps) {
     try {
       await logout();
       onAuthChange(null);
+      closePanel();
     } catch (err) {
-      setError(err instanceof AuthError ? `${err.code}: ${err.message}` : String(err));
+      setError(err instanceof AuthError ? err.code + ": " + err.message : String(err));
     } finally {
       setBusy(false);
     }
   }
 
-  if (user) {
-    return (
-      <div className="auth-bar">
-        <span>Signed in as {user.email}</span>
-        <button type="button" onClick={handleLogout} disabled={busy}>
-          Log out
-        </button>
+  return (
+    <details className="auth-bar" ref={detailsRef}>
+      <summary>{user ? "Account" : "Log in / Register"}</summary>
+      <div className="auth-panel">
+        {user ? (
+          <>
+            <p>Signed in as {user.email}</p>
+            <button type="button" onClick={handleLogout} disabled={busy}>
+              Log out
+            </button>
+          </>
+        ) : (
+          <form aria-label="Account credentials" onSubmit={handleSubmit}>
+            <label>
+              Email
+              <input
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Password
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+            </label>
+            <div className="auth-actions">
+              <button type="submit" value="login" disabled={busy}>Log in</button>
+              <button type="submit" value="register" disabled={busy}>Register</button>
+            </div>
+          </form>
+        )}
         {error && <p className="error">{error}</p>}
       </div>
-    );
-  }
-
-  return (
-    <form className="auth-bar" onSubmit={handleSubmit}>
-      <div className="auth-toggle">
-        <button
-          type="button"
-          className={mode === "login" ? "active" : ""}
-          onClick={() => setMode("login")}
-        >
-          Log in
-        </button>
-        <button
-          type="button"
-          className={mode === "register" ? "active" : ""}
-          onClick={() => setMode("register")}
-        >
-          Register
-        </button>
-      </div>
-      <input
-        type="email"
-        placeholder="Email"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        required
-      />
-      <input
-        type="password"
-        placeholder="Password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        required
-        // Match registration's minimum; login must also accept existing shorter passwords.
-        minLength={mode === "register" ? 8 : undefined}
-      />
-      <button type="submit" disabled={busy}>
-        {busy ? "..." : mode === "login" ? "Log in" : "Register"}
-      </button>
-      {error && <p className="error">{error}</p>}
-    </form>
+    </details>
   );
 }

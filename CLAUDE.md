@@ -13,9 +13,12 @@ problem statement: `docs/requirements.md`. Full (larger-than-this-week) architec
 ## Current build
 
 The running app plans driving and hiking trips with routes from openrouteservice, 15-minute
-checkpoints, cached Open-Meteo forecasts, severity scores, a map, and a results timeline. The
-frontend can plan a drive followed by a hike by making two planning requests. Place search, map
-picking, registration/login/logout, and a five-trail catalog with ratings and favorites are built.
+checkpoints, cached Open-Meteo forecasts, and severity scores. The planning view puts a map beside
+the route form or trail catalog. A completed plan opens a results view with a map, summary, and
+selectable checkpoints; the full weather timeline opens with Show details. The frontend can plan a
+drive followed by a hike by making two planning requests and switching between their results.
+Place search, map picking, registration/login/logout, and a five-trail catalog with ratings and
+favorites are built.
 Routing and place search use HeiGIT's current `api.heigit.org` service paths.
 See [REPO_STRUCTURE.md](REPO_STRUCTURE.md) to trace the code and
 [docs/requirements.md §1.4a](docs/requirements.md#14a-this-weeks-build-v1-slice) for requirement IDs.
@@ -610,6 +613,17 @@ a repeat request was confirmed served from the database cache (see NOTES.md for 
   key handling, response parsing, and public API are unchanged. All 126 backend tests passed;
   live hiking, driving, and geocoding requests verified the new paths. See `NOTES.md` for the check.
 
+- Planner and results UI (2026-09-29–30, FR-1/2, FR-31–33, FR-38, FR-61/63): moved account actions
+  into the header, put the planning map beside the route form, and made the trail catalog a panel.
+  Planning a trip now opens a separate map and summary view with linked checkpoint selection and
+  the full timeline behind Show details. Drive plus hike results switch legs. The planning map
+  refits after completed location choices, and the form presents drive endpoints before the optional
+  hike destination. Later browser review moved Log in and Register to the bottom of their panel.
+  The catalog now retains its local view state across panel switches and results; the drive map
+  again shows the hike destination. See `NOTES.md` for the passes and checks.
+  A later audit also caught an old hike request releasing a newer request's loading indicator;
+  the generation guard now covers that cleanup.
+
 Not built: the stretch items (NWS alerts/fallback, elevation profile, refresh — cut first if the week
 runs short, requirements.md §1.4a). Register/login/logout (FR-38) is now built (chunk 9a); saved
 trips, preferences, account deletion, notifications, admin panel, rate limiting (NFR-11), and a worker
@@ -634,7 +648,8 @@ above accurate in the same pass as each new chunk.
   thing that wanted it, NWS alert-area matching, is cut). Runs in Docker.
 - Frontend: React 19 + TypeScript (Vite 8), plain `fetch` (`src/api/planTrip.ts`), Leaflet +
   OpenStreetMap raster tiles (no signup, no paid tile provider — confirmed with Pat, differs from the
-  original MapLibre choice in `docs/design.md` §9). The map is wired into `App.tsx`. Runs
+  original MapLibre choice in `docs/design.md` §9). `App.tsx` shows the planning map, and
+  `TripResults.tsx` shows the results map. Runs
   locally via `npm run dev`, not in Docker, for fast reload. This machine had no `node`/`npm` at all;
   a portable Node install (no sudo) is at `~/.local/node`, symlinked into `~/.local/bin` — see
   NOTES.md if that ever needs redoing on a fresh machine.
@@ -644,8 +659,9 @@ above accurate in the same pass as each new chunk.
   external audit finding the same bug class (unguarded async requests/effects) that had zero automated
   coverage. Scoped deliberately — regression tests for the specific races already found, not a
   test-everything pass. jsdom has no real layout engine and can't meaningfully render Leaflet, so
-  `MapView` is stubbed out in tests that don't need it rather than tested directly; visual/CSS
-  correctness and anything MapView touches still need a real browser, same limitation as always.
+  `MapView` is stubbed out in tests that don't need Leaflet; its camera requests and checkpoint
+  marker events have focused mocked-Leaflet tests. Visual/CSS correctness and real map interaction
+  still need a browser.
 
 ## Try the API manually
 

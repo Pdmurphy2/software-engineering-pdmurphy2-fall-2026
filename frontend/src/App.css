@@ -1,7 +1,72 @@
 .app {
-  max-width: 900px;
+  max-width: 1280px;
   margin: 0 auto;
   padding: 1.5rem;
+}
+
+.app-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.app-header h1 {
+  margin: 0;
+}
+
+/* Keep the map beside the route fields so a selected point remains visible. */
+.planner-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  align-items: start;
+  gap: 1.5rem;
+}
+
+.planner-layout[hidden] {
+  display: none;
+}
+
+.planner-panel,
+.planner-map {
+  min-width: 0;
+}
+
+.planner-map {
+  position: sticky;
+  top: 1rem;
+}
+
+.planner-map .map {
+  height: min(70vh, 640px);
+  margin-bottom: 0;
+}
+
+.planner-switcher {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.planner-switcher button.active {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+@media (max-width: 800px) {
+  .planner-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .planner-map {
+    position: static;
+  }
+
+  .planner-map .map {
+    height: 320px;
+  }
 }
 
 /* Leaflet needs an explicit height on its container, or it renders as a
@@ -25,6 +90,7 @@
 
 .place-search input {
   width: 100%;
+  box-sizing: border-box;
 }
 
 .place-search-results {
@@ -83,32 +149,67 @@
 }
 
 .auth-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.6rem 0.75rem;
-  margin-bottom: 1.5rem;
-  border: 1px solid #ccc;
-  border-radius: 4px;
+  position: relative;
+  margin-left: auto;
   font-size: 0.9rem;
 }
 
-.auth-toggle {
+.auth-bar summary {
+  cursor: pointer;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+
+.auth-bar summary:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+/* The panel sits above Leaflet while the compact control stays in the header. */
+.auth-panel {
+  position: absolute;
+  z-index: 1200;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  box-sizing: border-box;
+  width: min(20rem, calc(100vw - 3rem));
+  padding: 0.75rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+.auth-panel form,
+.auth-panel label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.auth-panel form {
+  gap: 0.75rem;
+}
+
+.auth-panel input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.3rem 0.5rem;
+}
+
+.auth-panel p {
+  margin: 0 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.auth-actions {
   display: flex;
   gap: 0.25rem;
 }
 
-.auth-toggle button {
-  font-weight: 400;
-}
-
-.auth-toggle button.active {
-  font-weight: 700;
-  text-decoration: underline;
-}
-
-.auth-bar input {
-  padding: 0.3rem 0.5rem;
+.auth-actions button {
+  flex: 1;
 }
 
 .trip-form fieldset {
@@ -146,21 +247,89 @@
   padding: 0;
 }
 
-/* labels a leg's own Summary/Timeline within a combined drive+hike result
-   (ADR-015) -- visually distinct from the h2s below it without changing
-   heading levels */
-.leg-label {
-  margin-top: 2rem;
-  padding-top: 1rem;
-  border-top: 2px solid #ccc;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-size: 0.85rem;
-  color: #9ca3af;
+/* Results use a compact list beside the map; the full table opens below both. */
+.results-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  align-items: start;
+  gap: 1.5rem;
+}
+
+.results-map,
+.results-panel {
+  min-width: 0;
+}
+
+.results-map {
+  position: sticky;
+  top: 1rem;
+}
+
+.results-map .map {
+  height: min(70vh, 640px);
+  margin-bottom: 0;
+}
+
+.results-panel h2 {
+  margin: 0.75rem 0 0.5rem;
+}
+
+.leg-switcher {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.leg-switcher button.active {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.checkpoint-list {
+  display: grid;
+  gap: 0.5rem;
+  max-height: min(45vh, 420px);
+  overflow-y: auto;
+  list-style: none;
+  padding: 0;
+}
+
+.checkpoint-list button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  width: 100%;
+  padding: 0.6rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.checkpoint-list button.active {
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+
+.details-toggle {
+  margin-top: 1.5rem;
+}
+
+.plan-another {
+  display: block;
+  margin: 1.5rem 0;
+}
+
+.timeline-scroll {
+  overflow-x: auto;
 }
 
 .timeline {
   width: 100%;
+  min-width: 700px;
   border-collapse: collapse;
 }
 
@@ -212,7 +381,9 @@
 }
 
 .trail-catalog {
-  margin-bottom: 1.5rem;
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+  margin-bottom: 0;
   padding: 0.75rem;
   border: 1px solid #ccc;
   border-radius: 4px;
@@ -231,6 +402,7 @@
 
 .trail-catalog input[type="text"] {
   width: 100%;
+  box-sizing: border-box;
   margin-bottom: 0.75rem;
   padding: 0.4rem 0.6rem;
 }
@@ -291,4 +463,28 @@
 
 .star--filled {
   color: #f59e0b;
+}
+
+@media (max-width: 800px) {
+  .trail-catalog {
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  .results-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .results-map {
+    position: static;
+  }
+
+  .results-map .map {
+    height: 320px;
+  }
+
+  .checkpoint-list {
+    max-height: none;
+    overflow-y: visible;
+  }
 }
