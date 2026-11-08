@@ -69,6 +69,7 @@ def geocode(query: str) -> list[Place]:
     Uses a different ORS endpoint from routing, with its own auth style
     (api_key as a query parameter, not an Authorization header) and its
     own "no results" shape (200 with an empty feature list, not a 404).
+    JSON decoding and payload parsing failures propagate unchanged.
 
     Args:
         query: Free-text place or address search string.
@@ -80,23 +81,32 @@ def geocode(query: str) -> list[Place]:
         ProviderError: Retries were exhausted or ORS returned an error status.
     """
     # Request a small US-only result list; geocoding uses query-parameter authentication.
-    data = _get_with_retry(
-        f"{HEIGIT_BASE_URL}/pelias/v1/search",
-        params={"api_key": settings.ors_api_key, "text": query, "boundary.country": "US", "size": 5},
-    )
+    params = {
+        "api_key": settings.ors_api_key,
+        "text": query,
+        "boundary.country": "US",
+        "size": 5,
+    }
+    data = _get_with_retry(f"{HEIGIT_BASE_URL}/pelias/v1/search", params=params)
+
     # Translate GeoJSON longitude-first coordinates into named fields.
-    return [
-        Place(
-            label=feature["properties"]["label"],
-            lon=feature["geometry"]["coordinates"][0],
-            lat=feature["geometry"]["coordinates"][1],
+    places = []
+    for feature in data["features"]:
+        label = feature["properties"]["label"]
+        coordinates = feature["geometry"]["coordinates"]
+        place = Place(
+            label=label,
+            lon=coordinates[0],
+            lat=coordinates[1],
         )
-        for feature in data["features"]
-    ]
+        places.append(place)
+    return places
 
 
 def get_route(origin: tuple[float, float], destination: tuple[float, float], mode: str) -> Route:
     """Request a route between two points for the given travel mode.
+
+    JSON decoding and payload parsing failures propagate unchanged.
 
     Args:
         origin: Starting (longitude, latitude) in degrees.
@@ -113,21 +123,38 @@ def get_route(origin: tuple[float, float], destination: tuple[float, float], mod
     """
     # Select the routing profile and request elevation only for the hiking model.
     profile = _PROFILE_BY_MODE[mode]
-    body: dict = {"coordinates": [list(origin), list(destination)]}
+    request_body: dict = {"coordinates": [list(origin), list(destination)]}
     if mode == "hiking":
         # Elevation feeds the Tobler hiking-time model; driving doesn't need it.
-        body["elevation"] = True
+        request_body["elevation"] = True
 
-    data = _post_with_retry(f"{HEIGIT_BASE_URL}/openrouteservice/v2/directions/{profile}/geojson", body)
-    return _parse_route(data)
+    route_url = f"{HEIGIT_BASE_URL}/openrouteservice/v2/directions/{profile}/geojson"
+    response_data = _post_with_retry(route_url, request_body)
+    return _parse_route(response_data)
 
 
 def _post_with_retry(url: str, body: dict) -> dict:
-    """POST with retry (FR-54); raise on a route-not-found or error status."""
-    response = request_with_retry(
-        lambda: httpx.post(url, json=body, headers={"Authorization": settings.ors_api_key}, timeout=10.0)
-    )
+    """POST a routing request and decode its successful response (FR-54).
 
+    Args:
+        url: Full routing endpoint for the selected travel profile.
+        body: JSON request fields, including longitude-first coordinates.
+
+    Returns:
+        Decoded provider JSON. JSON/payload parsing errors propagate unchanged.
+
+    Raises:
+        RouteNotFoundError: ORS returned 404 with its route-error message.
+        ProviderError: Retries were exhausted or another error status was returned.
+    """
+    # Each retry sends the same body, with the API key in the Authorization header.
+    def send_request() -> httpx.Response:
+        """Perform one routing request with a 10-second timeout."""
+        return httpx.post(url, json=body, headers={"Authorization": settings.ors_api_key}, timeout=10.0)
+
+    response = request_with_retry(send_request)
+
+    # Routing distinguishes a missing route from other provider failures.
     if response.status_code == 404:
         raise RouteNotFoundError(response.json()["error"]["message"])
 
@@ -139,8 +166,24 @@ def _post_with_retry(url: str, body: dict) -> dict:
 
 
 def _get_with_retry(url: str, params: dict) -> dict:
-    """GET with retry (FR-54); raise on an error status."""
-    response = request_with_retry(lambda: httpx.get(url, params=params, timeout=10.0))
+    """GET place-search results and decode the successful response (FR-54).
+
+    Args:
+        url: Full geocoding endpoint.
+        params: Query parameters containing the API key, search text, and filters.
+
+    Returns:
+        Decoded provider JSON. JSON decoding errors propagate unchanged.
+
+    Raises:
+        ProviderError: Retries were exhausted or ORS returned an error status.
+    """
+    # The retry helper reruns the request; JSON parsing happens after it finishes.
+    def send_request() -> httpx.Response:
+        """Perform one place-search request with a 10-second timeout."""
+        return httpx.get(url, params=params, timeout=10.0)
+
+    response = request_with_retry(send_request)
 
     if response.status_code >= 400:
         raise ProviderError(f"ORS returned {response.status_code}")
@@ -149,19 +192,42 @@ def _get_with_retry(url: str, params: dict) -> dict:
 
 
 def _parse_route(data: dict) -> Route:
-    """Parse ORS's GeoJSON directions response into a Route."""
+    """Read the first route feature and its first segment from ORS GeoJSON.
+
+    Args:
+        data: Decoded directions response, with longitude-first geometry and
+            segment/step distances in meters and durations in seconds.
+
+    Returns:
+        A route with geometry triples and turn-by-turn steps. A point without a
+        third coordinate gets None for elevation; coordinates stay longitude-first.
+
+    Raises:
+        KeyError: A required payload field is missing.
+        IndexError: A required feature, segment, or longitude/latitude value is missing.
+    """
     feature = data["features"][0]
     segment = feature["properties"]["segments"][0]
 
-    # Elevation is a third coordinate value, present only when requested.
-    geometry = [
-        (point[0], point[1], point[2] if len(point) > 2 else None)
-        for point in feature["geometry"]["coordinates"]
-    ]
-    steps = [
-        Step(distance_m=step["distance"], duration_s=step["duration"], way_points=tuple(step["way_points"]))
-        for step in segment["steps"]
-    ]
+    # Keep longitude-first order and preserve elevation when a third value is present.
+    geometry = []
+    for point in feature["geometry"]["coordinates"]:
+        longitude = point[0]
+        latitude = point[1]
+        elevation_m = None
+        if len(point) > 2:
+            elevation_m = point[2]
+        geometry.append((longitude, latitude, elevation_m))
+
+    # Step point indices refer to the geometry above, in the same travel order.
+    steps = []
+    for step_data in segment["steps"]:
+        step = Step(
+            distance_m=step_data["distance"],
+            duration_s=step_data["duration"],
+            way_points=tuple(step_data["way_points"]),
+        )
+        steps.append(step)
 
     return Route(
         geometry=geometry,

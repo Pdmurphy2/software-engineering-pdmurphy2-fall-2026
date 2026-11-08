@@ -37,17 +37,27 @@ def test_fr8_driving_route_includes_steps_for_the_time_model(monkeypatch):
 @pytest.mark.parametrize("mode, profile", [("driving", "driving-car"), ("hiking", "foot-hiking")])
 def test_routes_use_the_current_heigit_endpoint(monkeypatch, mode, profile):
     fixture = _load_fixture("ors_driving_route.json" if mode == "driving" else "ors_hiking_route.json")
-    requested_urls = []
+    requested_calls = []
 
     def capture_post(url, **kwargs):
-        requested_urls.append(url)
+        requested_calls.append((url, kwargs))
         return httpx.Response(200, json=fixture)
 
+    monkeypatch.setattr(ors.settings, "ors_api_key", "example-api-key")
     monkeypatch.setattr(ors.httpx, "post", capture_post)
 
     ors.get_route(origin=(-107.0, 38.0), destination=(-107.1, 38.1), mode=mode)
 
-    assert requested_urls == [f"https://api.heigit.org/openrouteservice/v2/directions/{profile}/geojson"]
+    expected_body = {"coordinates": [[-107.0, 38.0], [-107.1, 38.1]]}
+    if mode == "hiking":
+        expected_body["elevation"] = True
+
+    assert requested_calls == [
+        (
+            f"https://api.heigit.org/openrouteservice/v2/directions/{profile}/geojson",
+            {"json": expected_body, "headers": {"Authorization": "example-api-key"}, "timeout": 10.0},
+        )
+    ]
 
 
 def test_route_not_found_raises_instead_of_a_generic_error(monkeypatch):
@@ -56,8 +66,10 @@ def test_route_not_found_raises_instead_of_a_generic_error(monkeypatch):
     fixture = _load_fixture("ors_route_not_found.json")
     monkeypatch.setattr(ors.httpx, "post", lambda *a, **k: httpx.Response(404, json=fixture))
 
-    with pytest.raises(ors.RouteNotFoundError):
+    with pytest.raises(ors.RouteNotFoundError) as error:
         ors.get_route(origin=(-107.807, 38.036), destination=(-107.807, 37.9925), mode="hiking")
+
+    assert str(error.value) == fixture["error"]["message"]
 
 
 def test_fr54_retries_transient_errors_then_succeeds(monkeypatch):
@@ -93,17 +105,31 @@ def test_fr1_geocode_returns_real_places_with_label_lat_lon(monkeypatch):
 
 
 def test_geocode_uses_the_current_heigit_endpoint(monkeypatch):
-    requested_urls = []
+    requested_calls = []
 
     def capture_get(url, **kwargs):
-        requested_urls.append(url)
+        requested_calls.append((url, kwargs))
         return httpx.Response(200, json=_load_fixture("ors_geocode_ouray.json"))
 
+    monkeypatch.setattr(ors.settings, "ors_api_key", "example-api-key")
     monkeypatch.setattr(ors.httpx, "get", capture_get)
 
     ors.geocode("Ouray, CO")
 
-    assert requested_urls == ["https://api.heigit.org/pelias/v1/search"]
+    assert requested_calls == [
+        (
+            "https://api.heigit.org/pelias/v1/search",
+            {
+                "params": {
+                    "api_key": "example-api-key",
+                    "text": "Ouray, CO",
+                    "boundary.country": "US",
+                    "size": 5,
+                },
+                "timeout": 10.0,
+            },
+        )
+    ]
 
 
 def test_geocode_returns_an_empty_list_when_ors_finds_no_matches(monkeypatch):

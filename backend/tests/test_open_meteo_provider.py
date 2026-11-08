@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 from pathlib import Path
 
 import httpx
@@ -40,9 +41,34 @@ def test_single_location_response_is_normalized_to_a_list(monkeypatch):
     assert len(forecasts) == 1
 
 
+def test_batch_request_sends_ordered_coordinates_with_utc_and_a_15_second_timeout(monkeypatch):
+    fixture = _load_fixture("open_meteo_batch.json")
+    captured = {}
+
+    def capture_request(url, *, params, timeout):
+        captured.update(url=url, params=params, timeout=timeout)
+        return httpx.Response(200, json=fixture)
+
+    monkeypatch.setattr(open_meteo.httpx, "get", capture_request)
+
+    open_meteo.get_forecasts([(38.48, -107.88), (38.46, -107.87)])
+
+    assert captured["url"] == "https://api.open-meteo.com/v1/forecast"
+    assert captured["params"]["latitude"] == "38.48,38.46"
+    assert captured["params"]["longitude"] == "-107.88,-107.87"
+    assert captured["params"]["timezone"] == "UTC"
+    assert captured["timeout"] == 15.0
+
+
 def test_series_includes_all_requested_variables(monkeypatch):
     fixture = _load_fixture("open_meteo_single.json")
-    monkeypatch.setattr(open_meteo.httpx, "get", lambda *a, **k: httpx.Response(200, json=fixture))
+    captured = {}
+
+    def capture_request(*args, **kwargs):
+        captured.update(kwargs["params"])
+        return httpx.Response(200, json=fixture)
+
+    monkeypatch.setattr(open_meteo.httpx, "get", capture_request)
 
     forecast = open_meteo.get_forecasts([(38.48, -107.88)])[0]
 
@@ -56,7 +82,9 @@ def test_series_includes_all_requested_variables(monkeypatch):
         "lightning_potential",
     }
     assert expected == set(forecast.series.keys())
+    assert expected == set(captured["minutely_15"].split(","))
     assert len(forecast.times) == len(forecast.series["temperature_2m"])  # every series aligns with times
+    assert forecast.times[0].utcoffset() == timedelta(0)
 
 
 def test_empty_cells_returns_empty_list_without_a_request(monkeypatch):

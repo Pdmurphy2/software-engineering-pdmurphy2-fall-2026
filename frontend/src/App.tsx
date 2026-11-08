@@ -8,6 +8,7 @@ import { planTrip, PlanTripError } from "./api/planTrip";
 import type { Trail } from "./api/trails";
 import type { Mode, Pace, PlanResponse } from "./api/types";
 import { AuthBar } from "./components/AuthBar";
+import { CoordinateInputs } from "./components/CoordinateInputs";
 import { MapView } from "./components/MapView";
 import { PlaceSearch } from "./components/PlaceSearch";
 import { TrailCatalog } from "./components/TrailCatalog";
@@ -33,15 +34,29 @@ const PICK_MODE_LABEL: Record<"origin" | "destination" | "hikeDestination", stri
 function App() {
   // Keep coordinate text as entered; parse it for map markers and submission below.
   const [mode, setMode] = useState<Mode>("hiking");
-  const [plannerPanel, setPlannerPanel] = useState<"route" | "trails">("route");
   const [originLat, setOriginLat] = useState(DEFAULT_ORIGIN.lat);
   const [originLon, setOriginLon] = useState(DEFAULT_ORIGIN.lon);
   const [destinationLat, setDestinationLat] = useState(DEFAULT_DESTINATION.lat);
   const [destinationLon, setDestinationLon] = useState(DEFAULT_DESTINATION.lon);
   const [departureAt, setDepartureAt] = useState(() => toLocalInputValue(new Date()));
   const [pace, setPace] = useState<Pace>("average");
+
   // Start with a return to the trailhead included in the hike.
   const [outAndBack, setOutAndBack] = useState(true);
+
+  // A second hike starts at the driving destination when that option is enabled.
+  const [includeHikeLeg, setIncludeHikeLeg] = useState(false);
+  const [hikeDestinationLat, setHikeDestinationLat] = useState("");
+  const [hikeDestinationLon, setHikeDestinationLon] = useState("");
+
+  // Screen choices and map interaction are separate from the values sent to the API.
+  const [plannerPanel, setPlannerPanel] = useState<"route" | "trails">("route");
+  const [currentUser, setCurrentUser] = useState<UserOut | null>(null);
+
+  // The next map click fills this field, then coordinate picking turns off (FR-2).
+  const [pickMode, setPickMode] = useState<"origin" | "destination" | "hikeDestination" | null>(null);
+  const [mapFitRequest, setMapFitRequest] = useState(0);
+  const coordinateBeforeEditRef = useRef<string | null>(null);
 
   // The primary result uses the selected mode; the optional second result is a hike.
   const [primaryResult, setPrimaryResult] = useState<PlanResponse | null>(null);
@@ -51,24 +66,40 @@ function App() {
 
   // A counter marks which submission is current; discard responses with an older value.
   // CODE_NOTES.md#a-multi-step-submission-a-shared-generation-counter.
-  const requestGenerationRef = useRef(0);
+  const latestSubmissionIdRef = useRef(0);
+
+  // Share parsed coordinates with the map and submission; useMemo keeps unchanged objects stable.
+  // Map effect history: CODE_NOTES.md#map-props-and-camera-state.
+  const originPoint = useMemo(() => toPoint(originLat, originLon), [originLat, originLon]);
+  const destinationPoint = useMemo(() => toPoint(destinationLat, destinationLon), [destinationLat, destinationLon]);
+  const hikeDestinationPoint = useMemo(
+    () => toPoint(hikeDestinationLat, hikeDestinationLon),
+    [hikeDestinationLat, hikeDestinationLon],
+  );
+
+  // Restore the session through the API because JavaScript cannot read the HttpOnly cookie.
+  useEffect(() => {
+    let cancelled = false;
+    me()
+      .then((account) => {
+        if (!cancelled) setCurrentUser(account);
+      })
+      .catch(() => {
+        // Account lookup failure must not prevent public trip planning (FR-38).
+        if (!cancelled) {
+          setError("Could not check your session. You can still plan a trip or try logging in.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   /** Make pending responses obsolete and release their loading indicator. */
   function invalidateInFlightRequest() {
-    requestGenerationRef.current++;
+    latestSubmissionIdRef.current++;
     setLoading(false);
   }
-
-  // A second hike starts at the driving destination when that option is enabled.
-  const [includeHikeLeg, setIncludeHikeLeg] = useState(false);
-  const [hikeDestinationLat, setHikeDestinationLat] = useState("");
-  const [hikeDestinationLon, setHikeDestinationLon] = useState("");
-  const hikeDestinationPoint = useMemo(() => toPoint(hikeDestinationLat, hikeDestinationLon), [hikeDestinationLat, hikeDestinationLon],);
-
-  // FR-2: which field the next map click sets, if any. Cleared as soon as
-  // a click is applied, so a stray second click doesn't move it again.
-  const [pickMode, setPickMode] = useState<"origin" | "destination" | "hikeDestination" | null>(null);
-  const [mapFitRequest, setMapFitRequest] = useState(0);
-  const coordinateBeforeEditRef = useRef<string | null>(null);
 
   /** Fit the planning map after a completed form choice, not after a map pick. */
   function requestMapFit() {
@@ -164,6 +195,46 @@ function App() {
     }
   }
 
+  // Form actions keep each setting change and its result clearing together.
+  // Walkthrough: CODE_NOTES.md#trip-form-actions.
+
+  /** Select driving or hiking and discard results calculated for the previous mode (FR-3). */
+  function handleModeChange(nextMode: Mode) {
+    setMode(nextMode);
+    clearStaleResult();
+  }
+
+  /** Store the datetime-local input's local time text and clear both plans (FR-4). */
+  function handleDepartureChange(nextDepartureAt: string) {
+    setDepartureAt(nextDepartureAt);
+    // Changing departure shifts arrival times in the primary plan and any additional hike.
+    clearStaleResult();
+  }
+
+  /** Apply slow, average, or fast pace and clear the hike that uses it (FR-12). */
+  function handlePaceChange(nextPace: Pace) {
+    setPace(nextPace);
+    clearStaleHikingOptionsResult();
+  }
+
+  /** Change whether the hike returns to its start and clear that hike's result (FR-15). */
+  function handleOutAndBackChange(nextOutAndBack: boolean) {
+    setOutAndBack(nextOutAndBack);
+    clearStaleHikingOptionsResult();
+  }
+
+  /** Enable or disable the hike after driving, clearing the additional hike's result. */
+  function handleIncludeHikeChange(nextIncludeHikeLeg: boolean) {
+    setIncludeHikeLeg(nextIncludeHikeLeg);
+    clearStaleHikeResult();
+  }
+
+  /** Open the trail catalog and turn off coordinate picking. */
+  function handleBrowseTrails() {
+    setPickMode(null);
+    setPlannerPanel("trails");
+  }
+
   /** Apply a place-search result to the origin or destination field. */
   function handlePlaceSelect(field: "origin" | "destination", place: Place) {
     if (field === "origin") {
@@ -174,6 +245,14 @@ function App() {
       setDestinationLon(String(place.lon));
     }
     clearStaleResult();
+    requestMapFit();
+  }
+
+  /** Fill the additional hike's destination from search, clear its result, and fit the map (FR-1). */
+  function handleHikePlaceSelect(place: Place) {
+    setHikeDestinationLat(String(place.lat));
+    setHikeDestinationLon(String(place.lon));
+    clearStaleHikeResult();
     requestMapFit();
   }
 
@@ -191,17 +270,6 @@ function App() {
     clearStaleResult();
     requestMapFit();
   }
-
-  // Share parsed coordinates with the map and submission; useMemo keeps unchanged objects stable.
-  // Map effect history: CODE_NOTES.md#map-props-and-camera-state.
-  const originPoint = useMemo(() => toPoint(originLat, originLon), [originLat, originLon]);
-  const destinationPoint = useMemo(() => toPoint(destinationLat, destinationLon), [destinationLat, destinationLon]);
-
-  // Restore the session through the API because JavaScript cannot read the HttpOnly cookie.
-  const [currentUser, setCurrentUser] = useState<UserOut | null>(null);
-  useEffect(() => {
-    me().then(setCurrentUser);
-  }, []);
 
   /**
    * Validate endpoints, request the primary plan, then request any additional hike.
@@ -228,7 +296,7 @@ function App() {
     }
 
     // Start a new submission, clearing previous results and recording its counter value.
-    const generation = ++requestGenerationRef.current;
+    const submissionId = ++latestSubmissionIdRef.current;
     setLoading(true);
     setError(null);
     setPrimaryResult(null);
@@ -245,28 +313,28 @@ function App() {
         options: { pace, out_and_back: mode === "hiking" ? outAndBack : false },
       });
       // Only display the response if the form still describes this submission.
-      if (requestGenerationRef.current !== generation) return;
+      if (latestSubmissionIdRef.current !== submissionId) return;
       setPrimaryResult(primaryPlan);
 
-      if (mode === "driving" && includeHikeLeg) {
+      if (mode === "driving" && includeHikeLeg && hikeDestinationPoint) {
         // Start the separate hike at the drive's destination and arrival time (ADR-015).
         const hike = await planTrip({
           mode: "hiking",
           origin: destinationPoint, // Already validated non-null at the top of this function.
-          destination: hikeDestinationPoint!,
+          destination: hikeDestinationPoint,
           departure_at: primaryPlan.summary.arrival_at,
           options: { pace, out_and_back: outAndBack },
         });
-        if (requestGenerationRef.current !== generation) return;
+        if (latestSubmissionIdRef.current !== submissionId) return;
         setHikeResult(hike);
       }
     } catch (err) {
-      if (requestGenerationRef.current !== generation) return; // Superseded -- nobody's waiting on this anymore.
+      if (latestSubmissionIdRef.current !== submissionId) return; // Superseded -- nobody's waiting on this anymore.
       // Show the API error code when available; keep any completed drive visible.
       setError(err instanceof PlanTripError ? `${err.code}: ${err.message}` : String(err));
     } finally {
       // An older request must not release a newer submission's loading indicator.
-      if (requestGenerationRef.current === generation) setLoading(false);
+      if (latestSubmissionIdRef.current === submissionId) setLoading(false);
     }
   }
 
@@ -318,10 +386,7 @@ function App() {
               type="button"
               className={plannerPanel === "trails" ? "active" : ""}
               aria-pressed={plannerPanel === "trails"}
-              onClick={() => {
-                setPickMode(null);
-                setPlannerPanel("trails");
-              }}
+              onClick={handleBrowseTrails}
             >
               Browse trails
             </button>
@@ -336,10 +401,7 @@ function App() {
                 Mode
                 <select
                   value={mode}
-                  onChange={(e) => {
-                    setMode(e.target.value as Mode);
-                    clearStaleResult(); // mode changes the whole plan -- both legs are stale
-                  }}
+                  onChange={(event) => handleModeChange(event.target.value as Mode)}
                 >
                   <option value="hiking">Hiking</option>
                   <option value="driving">Driving</option>
@@ -349,27 +411,15 @@ function App() {
               <fieldset>
                 <legend>Origin</legend>
                 {/* FR-1: search by place/address */}
-                <PlaceSearch placeholder="Search a place or address..." onSelect={(p) => handlePlaceSelect("origin", p)} />
-                <label>
-                  Lat
-                  <input
-                    value={originLat}
-                    onChange={(e) => setOriginLat(e.target.value)}
-                    onFocus={rememberCoordinateBeforeEdit}
-                    onBlur={finishMainCoordinateEdit}
-                    inputMode="decimal"
-                  />
-                </label>
-                <label>
-                  Lon
-                  <input
-                    value={originLon}
-                    onChange={(e) => setOriginLon(e.target.value)}
-                    onFocus={rememberCoordinateBeforeEdit}
-                    onBlur={finishMainCoordinateEdit}
-                    inputMode="decimal"
-                  />
-                </label>
+                <PlaceSearch placeholder="Search a place or address..." onSelect={(place) => handlePlaceSelect("origin", place)} />
+                <CoordinateInputs
+                  latitudeText={originLat}
+                  longitudeText={originLon}
+                  onLatitudeChange={setOriginLat}
+                  onLongitudeChange={setOriginLon}
+                  onFocus={rememberCoordinateBeforeEdit}
+                  onBlur={finishMainCoordinateEdit}
+                />
                 {/* FR-2: arm the adjacent map to set the origin with one click. */}
                 <button
                   type="button"
@@ -384,28 +434,16 @@ function App() {
                 <legend>Destination</legend>
                 <PlaceSearch
                   placeholder="Search a place or address..."
-                  onSelect={(p) => handlePlaceSelect("destination", p)}
+                  onSelect={(place) => handlePlaceSelect("destination", place)}
                 />
-                <label>
-                  Lat
-                  <input
-                    value={destinationLat}
-                    onChange={(e) => setDestinationLat(e.target.value)}
-                    onFocus={rememberCoordinateBeforeEdit}
-                    onBlur={finishMainCoordinateEdit}
-                    inputMode="decimal"
-                  />
-                </label>
-                <label>
-                  Lon
-                  <input
-                    value={destinationLon}
-                    onChange={(e) => setDestinationLon(e.target.value)}
-                    onFocus={rememberCoordinateBeforeEdit}
-                    onBlur={finishMainCoordinateEdit}
-                    inputMode="decimal"
-                  />
-                </label>
+                <CoordinateInputs
+                  latitudeText={destinationLat}
+                  longitudeText={destinationLon}
+                  onLatitudeChange={setDestinationLat}
+                  onLongitudeChange={setDestinationLon}
+                  onFocus={rememberCoordinateBeforeEdit}
+                  onBlur={finishMainCoordinateEdit}
+                />
                 <button
                   type="button"
                   className={pickMode === "destination" ? "active" : ""}
@@ -421,11 +459,7 @@ function App() {
                   <input
                     type="checkbox"
                     checked={includeHikeLeg}
-                    onChange={(e) => {
-                      setIncludeHikeLeg(e.target.checked);
-                      invalidateInFlightRequest();
-                      setHikeResult(null);
-                    }}
+                    onChange={(event) => handleIncludeHikeChange(event.target.checked)}
                   />
                   Continue with a hike after the drive
                 </label>
@@ -440,34 +474,16 @@ function App() {
                   </p>
                   <PlaceSearch
                     placeholder="Search a place or address..."
-                    onSelect={(p) => {
-                      setHikeDestinationLat(String(p.lat));
-                      setHikeDestinationLon(String(p.lon));
-                      invalidateInFlightRequest();
-                      setHikeResult(null);
-                      requestMapFit();
-                    }}
+                    onSelect={handleHikePlaceSelect}
                   />
-                  <label>
-                    Lat
-                    <input
-                      value={hikeDestinationLat}
-                      onChange={(e) => setHikeDestinationLat(e.target.value)}
-                      onFocus={rememberCoordinateBeforeEdit}
-                      onBlur={finishHikeCoordinateEdit}
-                      inputMode="decimal"
-                    />
-                  </label>
-                  <label>
-                    Lon
-                    <input
-                      value={hikeDestinationLon}
-                      onChange={(e) => setHikeDestinationLon(e.target.value)}
-                      onFocus={rememberCoordinateBeforeEdit}
-                      onBlur={finishHikeCoordinateEdit}
-                      inputMode="decimal"
-                    />
-                  </label>
+                  <CoordinateInputs
+                    latitudeText={hikeDestinationLat}
+                    longitudeText={hikeDestinationLon}
+                    onLatitudeChange={setHikeDestinationLat}
+                    onLongitudeChange={setHikeDestinationLon}
+                    onFocus={rememberCoordinateBeforeEdit}
+                    onBlur={finishHikeCoordinateEdit}
+                  />
                   <button
                     type="button"
                     className={pickMode === "hikeDestination" ? "active" : ""}
@@ -493,11 +509,7 @@ function App() {
                 <input
                   type="datetime-local"
                   value={departureAt}
-                  onChange={(e) => {
-                    setDepartureAt(e.target.value);
-                    // Departure shifts arrival times in both the primary plan and any additional hike.
-                    clearStaleResult();
-                  }}
+                  onChange={(event) => handleDepartureChange(event.target.value)}
                 />
               </label>
 
@@ -508,10 +520,7 @@ function App() {
                     Pace
                     <select
                       value={pace}
-                      onChange={(e) => {
-                        setPace(e.target.value as Pace);
-                        clearStaleHikingOptionsResult();
-                      }}
+                      onChange={(event) => handlePaceChange(event.target.value as Pace)}
                     >
                       <option value="slow">Slow</option>
                       <option value="average">Average</option>
@@ -522,10 +531,7 @@ function App() {
                     <input
                       type="checkbox"
                       checked={outAndBack}
-                      onChange={(e) => {
-                        setOutAndBack(e.target.checked);
-                        clearStaleHikingOptionsResult();
-                      }}
+                      onChange={(event) => handleOutAndBackChange(event.target.checked)}
                     />
                     Out and back
                   </label>
@@ -557,8 +563,13 @@ function App() {
  * Format browser-local time as YYYY-MM-DDTHH:mm, without an offset, for datetime-local inputs.
  */
 function toLocalInputValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const year = date.getFullYear();
+  const month = pad(date.getMonth() + 1); // JavaScript months start at zero.
+  const day = pad(date.getDate());
+  const hours = pad(date.getHours());
+  const minutes = pad(date.getMinutes());
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
 }
 
 /**

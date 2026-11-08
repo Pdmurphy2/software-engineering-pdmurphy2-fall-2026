@@ -46,6 +46,10 @@ def test_plan_trip_returns_200_with_a_full_response(monkeypatch, client):
     assert body["mode"] == "hiking"
     assert body["summary"]["worst_severity"] == 0
     assert len(body["checkpoints"]) >= 3
+    weather = body["checkpoints"][0]["weather"]
+    assert weather["severity"] == 0
+    assert weather["temperature_c"] == 15.0
+    assert weather["precip_rate_mm_h"] == 0.0
 
 
 def test_route_geometry_matches_origin_and_destination(monkeypatch, client):
@@ -176,6 +180,10 @@ def test_nfr4_weather_provider_outage_still_returns_the_route_not_a_502(monkeypa
     assert body["summary"]["worst_severity"] is None  # Unknown, never a guessed Clear (FR-56)
     assert body["summary"]["unknown_checkpoints"] == len(body["checkpoints"])
     assert all(checkpoint["weather"]["data_quality"] == "UNAVAILABLE" for checkpoint in body["checkpoints"])
+    weather = body["checkpoints"][0]["weather"]
+    assert weather["severity"] is None
+    assert weather["temperature_c"] is None
+    assert weather["precip_rate_mm_h"] is None
 
 
 def test_repeated_plan_request_reuses_the_cached_forecast(monkeypatch, client):

@@ -62,6 +62,30 @@ def test_missing_elevation_is_treated_as_flat_not_a_crash():
     assert cumulative_seconds[-1] == pytest.approx(720, rel=0.05)
 
 
+def test_smoothing_fills_missing_elevations_and_clips_neighborhoods_at_route_ends():
+    # Zero is a known elevation; each end averages only the neighbors available there.
+    elevations_m = [0.0, None, 10.0, None, 20.0]
+
+    smoothed_elevations = tobler._smooth_elevations(elevations_m)
+
+    assert smoothed_elevations == [5.0, 5.0, 10.0, 15.0, 15.0]
+
+
+def test_smoothing_keeps_a_neighborhood_with_no_known_elevations_unknown():
+    elevations_m = [None, None, None, None, None]
+
+    assert tobler._smooth_elevations(elevations_m) == [None, None, None, None, None]
+
+
+def test_short_routes_keep_their_elevations_without_smoothing():
+    elevations_m = [0.0, None, 10.0]
+
+    smoothed_elevations = tobler._smooth_elevations(elevations_m)
+
+    assert smoothed_elevations == elevations_m
+    assert smoothed_elevations is not elevations_m
+
+
 def test_cumulative_times_starts_at_zero_and_never_decreases():
     cumulative_seconds = tobler.cumulative_times(_sloped_geometry(20.0), pace="average")
 

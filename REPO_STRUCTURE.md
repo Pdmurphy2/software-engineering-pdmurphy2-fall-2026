@@ -6,6 +6,10 @@ A study map of the code that is **implemented now**. Read this when you want to 
 
 The browser runs the React frontend. It sends HTTP requests to the FastAPI backend. FastAPI uses Pydantic models to check request data, calls a route handler, and sends a response. The handler calls planning, database, or provider code as needed. PostgreSQL stores accounts, trails, and cached forecasts.
 
+For a trigger-by-trigger trace of the implemented UI and API actions, see the
+[event walkthrough](CODE_NOTES.md#event-walkthrough), including state changes, requests, persistence,
+and failure behavior.
+
 **Planning a trip:**
 
 1. [App.tsx](frontend/src/App.tsx) collects the form values; [planTrip.ts](frontend/src/api/planTrip.ts) sends `POST /api/v1/trips/plan`.
@@ -203,6 +207,8 @@ The frontend uses React 19, TypeScript, Vite, and Leaflet. Vite serves it locall
 | [auth.ts](frontend/src/api/auth.ts) | Register/login/logout/current-user requests; includes browser cookies when needed. |
 | [authTypes.ts](frontend/src/api/authTypes.ts) | Public user identity type expected from auth endpoints. |
 | [trails.ts](frontend/src/api/trails.ts) | Trail list, favorites, rating, and favorite requests and data shapes. |
+| [readApiError.ts](frontend/src/api/readApiError.ts) | Reads shared application error fields with HTTP-status fallbacks; clients retain their named error classes. |
+| [errors.test.ts](frontend/src/api/errors.test.ts) | Checks the real auth/trail/planning clients with mocked HTTP failures, including named errors, fallback messages, and signed-out session lookup. |
 
 ### `frontend/src/components/`: reusable screen pieces
 
@@ -210,6 +216,7 @@ The frontend uses React 19, TypeScript, Vite, and Leaflet. Vite serves it locall
 |---|---|
 | [AuthBar.tsx](frontend/src/components/AuthBar.tsx) | Header account disclosure with registration/login or signed-in identity/logout controls. |
 | [AuthBar.test.tsx](frontend/src/components/AuthBar.test.tsx) | Account disclosure open/close, login and registration from one form, the 8-character registration minimum, and logout. |
+| [CoordinateInputs.tsx](frontend/src/components/CoordinateInputs.tsx) | Shared Lat/Lon text fields for the three trip locations; reports edits and focus/blur events to App, which owns their state and behavior. |
 | [MapView.tsx](frontend/src/components/MapView.tsx) | Leaflet map, route line, checkpoints, endpoint markers, and map-click coordinate picking. Leaflet uses `[lat, lon]`, so route GeoJSON `[lon, lat]` is swapped for display. |
 | [MapView.test.tsx](frontend/src/components/MapView.test.tsx) | Mocked Leaflet checks for endpoint fits, route fits, and checkpoint selection. |
 | [PlaceSearch.tsx](frontend/src/components/PlaceSearch.tsx) | Debounced place suggestions; reports a selected place to its parent. |

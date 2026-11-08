@@ -11,6 +11,9 @@ from app.db.session import get_db
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     """Resolve the signed-in user from the session cookie, or raise 401.
 
+    Handlers use this account rather than trusting a user ID in request data.
+    Protected mutations also use the separate require_csrf dependency.
+
     Args:
         request: Incoming request, read for its "session" cookie.
         db: Database session used to load the user row.
@@ -22,8 +25,13 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
         HTTPException: 401 if there's no session cookie, it's invalid or
             expired, or it names an account that no longer exists.
     """
-    token = request.cookies.get("session")
-    user_id = decode_session_token(token) if token else None
+    # A request without a session cookie has no signed-in identity.
+    session_token = request.cookies.get("session")
+    if not session_token:
+        raise _unauthenticated()
+
+    # Verify the signature and expiry before using the user ID carried by the token.
+    user_id = decode_session_token(session_token)
     if user_id is None:
         raise _unauthenticated()
 

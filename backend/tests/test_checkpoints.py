@@ -48,6 +48,36 @@ def test_near_duplicate_final_checkpoint_is_merged():
     assert [checkpoint.offset_s for checkpoint in generated_checkpoints] == [0, 901]
 
 
+@pytest.mark.parametrize(
+    ("duration_s", "expected_offsets_s"),
+    [
+        (119.0, [119.0]),  # The start also merges when it is less than two minutes before arrival.
+        (120.0, [0.0, 120.0]),
+        (1019.0, [0.0, 1019.0]),
+        (1020.0, [0.0, 900.0, 1020.0]),
+    ],
+)
+def test_final_checkpoint_merge_uses_a_strict_two_minute_gap(duration_s, expected_offsets_s):
+    geometry = _straight_line_geometry(2)
+
+    generated_checkpoints = checkpoints.generate(geometry, [0.0, duration_s], _DEPARTURE)
+
+    assert [checkpoint.offset_s for checkpoint in generated_checkpoints] == expected_offsets_s
+
+
+def test_zero_duration_segment_uses_its_start_values_without_dividing_by_zero():
+    # Coincident points can carry different elevation samples despite having no elapsed time.
+    geometry = [(-107.0, 38.0, 100.0), (-107.0, 38.0, 200.0)]
+
+    generated_checkpoints = checkpoints.generate(geometry, [0.0, 0.0], _DEPARTURE)
+
+    assert len(generated_checkpoints) == 1
+    checkpoint = generated_checkpoints[0]
+    assert checkpoint.offset_s == 0.0
+    assert (checkpoint.lon, checkpoint.lat, checkpoint.elevation_m) == geometry[0]
+    assert checkpoint.cumulative_distance_m == 0.0
+
+
 def test_fr18_interpolates_position_and_elevation_between_vertices():
     # Travel takes 1000 seconds while elevation rises from 100 m to 200 m.
     geometry = [(-107.0, 38.0, 100.0), (-107.0, 38.01, 200.0)]

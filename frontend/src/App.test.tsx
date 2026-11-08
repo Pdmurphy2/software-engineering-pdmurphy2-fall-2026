@@ -86,6 +86,19 @@ async function flush() {
 }
 
 describe("App", () => {
+  it("reports a failed session lookup and still lets the user plan a trip", async () => {
+    vi.mocked(me).mockRejectedValue(new Error("Session service unavailable"));
+    vi.mocked(planTrip).mockResolvedValue(A_PLAN_RESPONSE);
+
+    render(<App />);
+
+    expect(await screen.findByText(
+      "Could not check your session. You can still plan a trip or try logging in.",
+    )).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Plan trip" }));
+    expect(await screen.findByRole("button", { name: "Plan another route" })).toBeInTheDocument();
+  });
+
   it("keeps catalog input across panel switches and a completed trip", async () => {
     vi.mocked(me).mockResolvedValue(null);
     vi.mocked(planTrip).mockResolvedValue(A_PLAN_RESPONSE);

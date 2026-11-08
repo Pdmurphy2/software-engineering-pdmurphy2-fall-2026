@@ -58,39 +58,56 @@ def plan_trip(request: PlanRequest, db: Session = Depends(get_db)) -> PlanRespon
 
 
 def _to_response(trip: TripPlan) -> PlanResponse:
-    """Translate trip_planner's domain objects into the API's response schema."""
-    return PlanResponse(
-        mode=trip.mode,
-        summary=TripSummaryOut(
-            distance_m=trip.distance_m,
-            duration_s=trip.duration_s,
-            departure_at=trip.departure_at,
-            arrival_at=trip.arrival_at,
-            worst_severity=trip.worst_severity,
-            worst_checkpoint_seq=trip.worst_checkpoint_seq,
-            unknown_checkpoints=trip.unknown_checkpoints,
-        ),
-        route=RouteOut(coordinates=[[lon, lat] for lon, lat, _elevation in trip.geometry]),
-        checkpoints=[
-            CheckpointOut(
-                seq=checkpoint.seq,
-                lat=checkpoint.lat,
-                lon=checkpoint.lon,
-                elevation_m=checkpoint.elevation_m,
-                eta=checkpoint.eta,
-                cumulative_distance_m=checkpoint.cumulative_distance_m,
-                weather=CheckpointWeatherOut(
-                    severity=checkpoint.weather.severity,
-                    weather_code=checkpoint.weather.weather_code,
-                    worst_slot_at=checkpoint.weather.worst_slot_at,
-                    temperature_c=checkpoint.weather.temperature_c,
-                    precip_rate_mm_h=checkpoint.weather.precip_rate_mm_h,
-                    wind_gust_kmh=checkpoint.weather.wind_gust_kmh,
-                    partial_data=checkpoint.weather.partial_data,
-                    data_quality=checkpoint.weather.data_quality,
-                    forecast_fetched_at=checkpoint.weather.forecast_fetched_at,
-                ),
-            )
-            for checkpoint in trip.checkpoints
-        ],
+    """Build API response models from the planner's completed trip.
+
+    Args:
+        trip: Completed geometry, summary, and checkpoint weather. Longitude/latitude
+            are degrees, elevations/distances are meters, and durations are seconds.
+
+    Returns:
+        Response models with 2D longitude-first route coordinates and checkpoint
+        details. Missing weather measurements stay None, serialized as JSON null.
+    """
+    # Copy the trip totals into the summary expected by the frontend.
+    summary = TripSummaryOut(
+        distance_m=trip.distance_m,
+        duration_s=trip.duration_s,
+        departure_at=trip.departure_at,
+        arrival_at=trip.arrival_at,
+        worst_severity=trip.worst_severity,
+        worst_checkpoint_seq=trip.worst_checkpoint_seq,
+        unknown_checkpoints=trip.unknown_checkpoints,
     )
+
+    # Map geometry uses 2D pairs; checkpoint responses carry their own elevations.
+    route_coordinates = []
+    for longitude, latitude, _elevation_m in trip.geometry:
+        route_coordinates.append([longitude, latitude])
+    route = RouteOut(coordinates=route_coordinates)
+
+    # Copy weather as-is: None means unknown, while zero can be a real measurement.
+    checkpoints = []
+    for checkpoint in trip.checkpoints:
+        weather = CheckpointWeatherOut(
+            severity=checkpoint.weather.severity,
+            weather_code=checkpoint.weather.weather_code,
+            worst_slot_at=checkpoint.weather.worst_slot_at,
+            temperature_c=checkpoint.weather.temperature_c,
+            precip_rate_mm_h=checkpoint.weather.precip_rate_mm_h,
+            wind_gust_kmh=checkpoint.weather.wind_gust_kmh,
+            partial_data=checkpoint.weather.partial_data,
+            data_quality=checkpoint.weather.data_quality,
+            forecast_fetched_at=checkpoint.weather.forecast_fetched_at,
+        )
+        checkpoint_response = CheckpointOut(
+            seq=checkpoint.seq,
+            lat=checkpoint.lat,
+            lon=checkpoint.lon,
+            elevation_m=checkpoint.elevation_m,
+            eta=checkpoint.eta,
+            cumulative_distance_m=checkpoint.cumulative_distance_m,
+            weather=weather,
+        )
+        checkpoints.append(checkpoint_response)
+
+    return PlanResponse(mode=trip.mode, summary=summary, route=route, checkpoints=checkpoints)

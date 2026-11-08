@@ -50,3 +50,13 @@ def test_zero_length_step_does_not_crash():
     cumulative_seconds = driving.cumulative_times(geometry, steps)
 
     assert cumulative_seconds[-1] == pytest.approx(5.0)
+
+
+def test_zero_length_step_with_multiple_segments_counts_duration_only_once():
+    # Three coincident points form two segments; only the first receives the step's time.
+    geometry = [(0.0, 0.0, None), (0.0, 0.0, None), (0.0, 0.0, None)]
+    steps = [ors.Step(distance_m=0.0, duration_s=5.0, way_points=(0, 2))]
+
+    cumulative_seconds = driving.cumulative_times(geometry, steps)
+
+    assert cumulative_seconds == pytest.approx([0.0, 5.0, 5.0])

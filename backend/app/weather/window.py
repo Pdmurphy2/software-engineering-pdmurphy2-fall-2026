@@ -63,17 +63,7 @@ def evaluate(eta: datetime, forecast: Forecast | None, mode: str) -> WindowResul
     """
     # A failed fetch has neither weather measurements nor a retrieval timestamp.
     if forecast is None:
-        return WindowResult(
-            severity=None,
-            worst_slot_at=None,
-            weather_code=None,
-            temperature_c=None,
-            precip_rate_mm_h=None,
-            wind_gust_kmh=None,
-            partial_data=False,
-            data_quality="UNAVAILABLE",
-            forecast_fetched_at=None,
-        )
+        return _unavailable_result(forecast_fetched_at=None)
 
     if eta.tzinfo is None:
         # Match the provider's aware UTC timestamps even when called outside the API.
@@ -81,26 +71,25 @@ def evaluate(eta: datetime, forecast: Forecast | None, mode: str) -> WindowResul
         eta = eta.replace(tzinfo=UTC)
     # Round the ETA, then evaluate the preceding, center, and following slots.
     rounded_eta = _round_to_nearest_15(eta)
-    window_times = [rounded_eta - _WINDOW_HALF_WIDTH, rounded_eta, rounded_eta + _WINDOW_HALF_WIDTH]
+    window_times = [
+        rounded_eta - _WINDOW_HALF_WIDTH,
+        rounded_eta,
+        rounded_eta + _WINDOW_HALF_WIDTH,
+    ]
 
-    slots = [_evaluate_slot(slot_time, forecast, mode) for slot_time in window_times]
-    known_slots = [slot for slot in slots if slot.severity is not None]
+    # Keep only scored slots; missing slots still count toward the partial-data check below.
+    known_slots = []
+    for slot_time in window_times:
+        slot = _evaluate_slot(slot_time, forecast, mode)
+        if slot.severity is not None:
+            known_slots.append(slot)
 
     # No usable weather still retains the supplied forecast's retrieval timestamp.
     if not known_slots:
-        return WindowResult(
-            severity=None,
-            worst_slot_at=None,
-            weather_code=None,
-            temperature_c=None,
-            precip_rate_mm_h=None,
-            wind_gust_kmh=None,
-            partial_data=False,
-            data_quality="UNAVAILABLE",
-            forecast_fetched_at=forecast.fetched_at,
-        )
+        return _unavailable_result(forecast_fetched_at=forecast.fetched_at)
 
-    # ADR-006: highest severity wins; ties broken by precip rate, then wind gust.
+    # ADR-006: compare tuple values left to right: severity, precipitation rate, then wind gust.
+    # Missing tie-break measurements compare as zero; complete ties keep the first known slot.
     worst_slot = max(
         known_slots,
         key=lambda slot: (
@@ -111,11 +100,16 @@ def evaluate(eta: datetime, forecast: Forecast | None, mode: str) -> WindowResul
     )
 
     # Policy flags missing slots only when the highest known severity is below 2.
-    partial_data = len(known_slots) < len(slots) and worst_slot.severity < 2
+    has_missing_slots = len(known_slots) < len(window_times)
+    partial_data = has_missing_slots and worst_slot.severity < 2
 
     # Classify resolution using the fetch-relative 48-hour heuristic (ADR-009).
     # Background: CODE_NOTES.md#why-data_quality-is-anchored-to-fetch-time-not-evaluation-time.
-    data_quality = "NATIVE_15" if worst_slot.slot_time <= forecast.fetched_at + _NATIVE_HORIZON else "INTERPOLATED"
+    native_horizon_end = forecast.fetched_at + _NATIVE_HORIZON
+    if worst_slot.slot_time <= native_horizon_end:
+        data_quality = "NATIVE_15"
+    else:
+        data_quality = "INTERPOLATED"
 
     return WindowResult(
         severity=worst_slot.severity,
@@ -127,6 +121,21 @@ def evaluate(eta: datetime, forecast: Forecast | None, mode: str) -> WindowResul
         partial_data=partial_data,
         data_quality=data_quality,
         forecast_fetched_at=forecast.fetched_at,
+    )
+
+
+def _unavailable_result(forecast_fetched_at: datetime | None) -> WindowResult:
+    """Build an Unknown result, preserving the supplied forecast retrieval time."""
+    return WindowResult(
+        severity=None,
+        worst_slot_at=None,
+        weather_code=None,
+        temperature_c=None,
+        precip_rate_mm_h=None,
+        wind_gust_kmh=None,
+        partial_data=False,
+        data_quality="UNAVAILABLE",
+        forecast_fetched_at=forecast_fetched_at,
     )
 
 
@@ -170,12 +179,17 @@ def _slot_at(forecast: Forecast, target: datetime) -> dict | None:
         return None
 
     series = forecast.series
+
+    # Convert the 15-minute precipitation sum in mm to an hourly-equivalent rate (mm/h).
     precipitation_mm = series["precipitation"][slot_index]
+    precip_rate_mm_h = None
+    if precipitation_mm is not None:
+        precip_rate_mm_h = precipitation_mm * 4
+
     return {
         "weather_code": series["weather_code"][slot_index],
         "temperature_c": series["temperature_2m"][slot_index],
-        # Convert the 15-minute sum in mm to an hourly-equivalent rate (mm/h).
-        "precip_rate_mm_h": precipitation_mm * 4 if precipitation_mm is not None else None,
+        "precip_rate_mm_h": precip_rate_mm_h,
         "wind_gust_kmh": series["wind_gusts_10m"][slot_index],
         "visibility_m": series["visibility"][slot_index],
     }

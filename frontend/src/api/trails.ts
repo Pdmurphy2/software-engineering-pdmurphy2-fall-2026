@@ -1,4 +1,6 @@
 /** Catalog requests; HTTP failures become TrailsError, network/JSON failures propagate. */
+import { readApiError } from "./readApiError";
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
 export interface TrailPoint {
@@ -27,19 +29,9 @@ export class TrailsError extends Error {
   }
 }
 
-/** Parse an application error or fall back to its HTTP status. */
+/** Build the trail-specific error using the shared response parser. */
 async function errorFrom(response: Response): Promise<TrailsError> {
-  let code = "UNKNOWN_ERROR";
-  let message = `Request failed (${response.status})`;
-  try {
-    const body = await response.json();
-    if (body?.detail?.error) {
-      code = body.detail.error.code;
-      message = body.detail.error.message;
-    }
-  } catch {
-    // response body wasn't JSON -- keep the generic message above
-  }
+  const { code, message } = await readApiError(response);
   return new TrailsError(code, message);
 }
 

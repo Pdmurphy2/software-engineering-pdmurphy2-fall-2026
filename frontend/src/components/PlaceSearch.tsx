@@ -35,6 +35,19 @@ export function PlaceSearch({ placeholder, onSelect }: PlaceSearchProps) {
     };
   }, [query]);
 
+  /** Store the edited search text and open suggestions while the search effect loads results. */
+  function handleQueryChange(nextQuery: string) {
+    setQuery(nextQuery);
+    setOpen(true);
+  }
+
+  /** Report the selected place, show its label in the input, and close suggestions. */
+  function handlePlaceSelect(place: Place) {
+    onSelect(place);
+    setQuery(place.label);
+    setOpen(false);
+  }
+
   /** Close suggestions when focus leaves the widget; tabbing to a result keeps it open. */
   function handleBlur(event: React.FocusEvent<HTMLDivElement>) {
     if (!containerRef.current?.contains(event.relatedTarget as Node | null)) {
@@ -48,10 +61,7 @@ export function PlaceSearch({ placeholder, onSelect }: PlaceSearchProps) {
         type="text"
         placeholder={placeholder}
         value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setOpen(true);
-        }}
+        onChange={(event) => handleQueryChange(event.target.value)}
         onFocus={() => setOpen(true)}
       />
       {open && results.length > 0 && (
@@ -62,11 +72,7 @@ export function PlaceSearch({ placeholder, onSelect }: PlaceSearchProps) {
               <button
                 type="button"
                 className="place-search-result"
-                onClick={() => {
-                  onSelect(place);
-                  setQuery(place.label);
-                  setOpen(false);
-                }}
+                onClick={() => handlePlaceSelect(place)}
               >
                 {place.label}
               </button>

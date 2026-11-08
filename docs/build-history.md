@@ -588,6 +588,109 @@ a repeat request was confirmed served from the database cache (see NOTES.md for 
   (REQUIREMENTS, DESIGN, QUEUE, FINDINGS, AGENTS, CONTRIBUTING) to this repository's files. Updated
   every reference to the moved files; all links resolve. No code changed.
 
+- Shared coordinate fields (2026-10-29, existing location input supporting FR-1/2): extracted the
+  repeated Lat/Lon inputs into `CoordinateInputs`, used for all three trip locations. App retains
+  state, parsing, focus/blur handling, request invalidation, and map behavior. All 24 frontend tests,
+  the production build, lint with the existing catalog warning, and `git diff --check` pass.
+  Browser interaction and Pat's diff review remain pending.
+
+- Shared API error parsing (2026-10-29, existing FR-7/38/61–67 error reporting): auth, trails, and
+  planning now use `readApiError` to read application errors or provide the HTTP-status fallback.
+  Each client retains its existing error class and request behavior. Ten new client-level contract
+  checks passed before extraction; afterward all 34 frontend tests in seven files, the production
+  build, lint with the existing catalog warning, and `git diff --check` pass. Pat's review is pending.
+
+- Final frontend readability pass (2026-10-29, existing FR-1/31–33/38): named the search typing and
+  selection actions, expanded result/heading selection into ordinary branches, and made the account
+  form's login/registration requests explicit. All 34 frontend tests, the production build, lint
+  with the existing catalog warning, and `git diff --check` pass. Detailed code review follows the
+  remaining backend cleanup; browser interaction was not manually checked.
+
+- Planner readability (2026-10-29, existing FR-7/9/11/15/17/20/24/56): named the return path,
+  elapsed times, and per-checkpoint forecast/evaluation steps while preserving mode dispatch and
+  calculation order. Nineteen planner/endpoint tests passed before editing. All 126 backend tests
+  pass in a fresh temporary database seeded with the existing migrations, with two dependency
+  deprecation warnings; the temporary database was removed afterward. The development database's
+  existing rating exposed four catalog tests' clean-data assumption, now documented in CLAUDE.md
+  and NOTES.md. Pat's code review remains pending.
+
+- Severity readability (2026-10-29, existing FR-22/29 and FR-56 boundary): named optional
+  measurements and their scores, expanded threshold matching into ordinary loops, and documented
+  comparison directions. Seven new visibility cases passed on the original code before refactoring.
+  All 133 backend tests pass in a fresh migrated temporary database, with the existing two dependency
+  warnings; that database was removed afterward. `git diff --check` passes. Thresholds and scoring
+  behavior are preserved; Pat's review remains pending.
+
+- Weather-window readability (2026-10-29, existing FR-21/23/25/28/56): shared the two unavailable
+  result constructors and made known-slot filtering, partial-data detection, horizon classification,
+  and precipitation conversion explicit. Extended the all-unknown regression to protect the quality
+  label and retained retrieval timestamp. All 133 backend tests pass in a fresh migrated temporary
+  database, with two existing dependency warnings; that database was removed afterward.
+  `git diff --check` passes. Rounding and tie-breaking are preserved; Pat's review is pending.
+
+- Driving-time readability (2026-11-01, existing FR-9/17): expanded segment measurement and the
+  zero-distance allocation into ordinary loops and branches, naming segment duration and ending
+  route index. A new multi-segment zero-length regression passed before refactoring, alongside all
+  11 driving/checkpoint cases. All 134 backend tests pass in a fresh migrated temporary database,
+  with the existing two dependency warnings; that database was removed afterward. Calculations
+  and public signatures are preserved. `git diff --check` passes; Pat's review is pending.
+
+- Hiking-time readability (2026-11-01, existing FR-11/12/17): named slope-window distances and
+  elevations, separated the hours-to-seconds conversion, and expanded elevation smoothing into
+  explicit neighborhood, filtering, and averaging steps. Three smoothing cases passed before
+  refactoring. All 137 backend tests pass in a fresh migrated temporary database, with the existing
+  two dependency warnings; that database was removed afterward. Formula, pace factors, slope clamp,
+  speed floor, and walked-path grouping are preserved. `git diff --check` passes; Pat's review is pending.
+
+- Checkpoint readability (2026-11-01, existing FR-17/18): named target duration, arrival, final gap,
+  and interpolation endpoints; expanded index bounds and zero-duration handling into branches.
+  Five new boundary cases passed before refactoring. All 142 backend tests pass in a fresh migrated
+  temporary database, with the existing two dependency warnings; that database was removed afterward.
+  Timing, merge rules, interpolation formulas, and public signatures are preserved.
+  `git diff --check` passes; Pat's review is pending.
+
+- Forecast-cache readability (2026-11-01, existing FR-20/28/53/56 and NFR-3/4): expanded coordinate
+  mappings and cached-data reconstruction into plain steps, naming the SQL query and stored row.
+  Two new batch/round-trip cases passed before refactoring. All 144 backend tests pass in a fresh
+  migrated temporary database, with two existing dependency warnings; that database was removed
+  afterward. Expiration, retrieval timestamps, batching, missing-data behavior, storage shape, and
+  transaction ownership are preserved. `git diff --check` passes; Pat's review is pending.
+
+- Open-Meteo readability (2026-11-01, existing FR-20/28/54 and NFR-3/4): named request parameters
+  and callback, expanded response normalization and positional pairing, and clarified timestamp and
+  variable parsing. The new request contract and extended variable/UTC checks passed before
+  refactoring. All 145 backend tests pass in a fresh migrated temporary database, with two existing
+  dependency warnings; that database was removed afterward. Request settings and parsing/retry
+  behavior are preserved. `git diff --check` passes; Pat's review is pending.
+
+- ORS readability (2026-11-01, existing FR-1/8/10/54 and NFR-4): named request values and callbacks,
+  expanded place/geometry/step mapping, and documented parsing/error policies. Strengthened existing
+  request checks for longitude-first coordinates, hiking elevation, API-key placement, search
+  filters, and timeouts; they passed before refactoring. All 29 focused provider/API cases and all
+  145 backend tests pass, with two existing dependency warnings. The full suite used a fresh migrated
+  temporary database that was removed afterward. Request/response behavior and public signatures
+  are preserved. Reviewed the already-clear shared retry helper without rewriting it. Updated study
+  notes; `git diff --check` passes. Pat's review is pending.
+
+- Final API/auth/database readability review (2026-11-01, existing FR-38/64/65/66, FR-56, NFR-4):
+  expanded session checks and built trip response models from named parts. Reviewed routers,
+  schemas, auth/security helpers, database models/transactions, and ownership checks. Added three
+  direct-API session rejection cases and strengthened zero-versus-missing weather checks; all 148
+  cases passed before refactoring. Final verification: 148 backend tests, 34 frontend tests,
+  TypeScript/production build, lint, and `git diff --check` pass. Two existing backend dependency
+  warnings and one existing TrailCatalog lint warning remain. Temporary test databases were removed;
+  development data is unchanged. Public behavior/schema/signatures are preserved. Updated study
+  notes and CLAUDE.md; readability drafts are ready for Pat's review and the guided walkthrough.
+
+- Event walkthrough and App clarity (2026-11-08, existing FR-1/2/3/4/12/15/38): mapped every
+  implemented UI action and API-only action in CODE_NOTES.md, linking the existing deeper traces.
+  Named the pending submission IDs and date-formatting pieces, and replaced the additional-hike
+  non-null assertion with an explicit guard. A new session-lookup regression failed first with an
+  unhandled rejection; the effect now reports failure while allowing public planning. All 35
+  frontend tests, TypeScript/production build, lint, and git diff --check pass; the existing
+  TrailCatalog lint warning remains. Backend code was unchanged in this chunk. Pat's code review,
+  understanding, and browser/visual review remain pending. Nothing was staged or committed.
+
 Not built: the stretch items (NWS alerts/fallback, elevation profile, refresh — cut first if the week
 runs short, requirements.md §1.4a). Register/login/logout (FR-38) is now built (chunk 9a); saved
 trips, preferences, account deletion, notifications, admin panel, rate limiting (NFR-11), and a worker

@@ -18,7 +18,9 @@ _CACHE_TTL = timedelta(minutes=60)  # HRRR updates hourly
 _SOURCE = "open-meteo"
 
 
-def get_forecasts(checkpoint_coords: list[tuple[float, float]], db: Session) -> dict[tuple[float, float], open_meteo.Forecast | None]:
+def get_forecasts(
+    checkpoint_coords: list[tuple[float, float]], db: Session
+) -> dict[tuple[float, float], open_meteo.Forecast | None]:
     """Read cached forecasts and fetch missing cells in one batch.
 
     Successful fetches are stored and flushed without committing the session.
@@ -36,14 +38,21 @@ def get_forecasts(checkpoint_coords: list[tuple[float, float]], db: Session) -> 
         sqlalchemy.exc.SQLAlchemyError: Reading, storing, or flushing the cache fails.
     """
     # Snap coordinates to cells and load each distinct cell once.
-    cell_by_coord = {coordinate: _snap_to_cell(*coordinate) for coordinate in checkpoint_coords}
-    unique_cells = sorted(set(cell_by_coord.values()))
+    cell_by_coordinate = {}
+    for coordinate in checkpoint_coords:
+        lat, lon = coordinate
+        cell_by_coordinate[coordinate] = _snap_to_cell(lat, lon)
+    unique_cells = sorted(set(cell_by_coordinate.values()))
 
     forecast_by_cell = _load_from_cache(unique_cells, db)
 
-    missing_cells = [cell for cell in unique_cells if cell not in forecast_by_cell]
+    # Only cells without a usable cache entry need the provider request.
+    missing_cells = []
+    for cell in unique_cells:
+        if cell not in forecast_by_cell:
+            missing_cells.append(cell)
     if missing_cells:
-        # One batched call for every cell this trip actually needs, not one call per checkpoint (NFR-3).
+        # Fetch all missing cells in one provider request (NFR-3).
         try:
             fetched_forecasts = open_meteo.get_forecasts(missing_cells)
         except ProviderError:
@@ -56,7 +65,10 @@ def get_forecasts(checkpoint_coords: list[tuple[float, float]], db: Session) -> 
         # Failed cells stay absent; the final lookup maps them to None.
 
     # Restore the original coordinates as keys, including any unavailable cells.
-    return {coordinate: forecast_by_cell.get(cell) for coordinate, cell in cell_by_coord.items()}
+    forecasts_by_coordinate = {}
+    for coordinate, cell in cell_by_coordinate.items():
+        forecasts_by_coordinate[coordinate] = forecast_by_cell.get(cell)
+    return forecasts_by_coordinate
 
 
 def _snap_to_cell(lat: float, lon: float) -> tuple[float, float]:
@@ -73,21 +85,37 @@ def _cell_key(cell: tuple[float, float]) -> str:
 def _load_from_cache(
     cells: list[tuple[float, float]], db: Session
 ) -> dict[tuple[float, float], open_meteo.Forecast]:
-    """Load any unexpired cached forecasts for the given cells."""
+    """Load unexpired forecasts for the requested cells and provider source.
+
+    Args:
+        cells: Snapped (latitude, longitude) pairs in degrees.
+        db: Session used for the cache query; the caller owns the transaction.
+
+    Returns:
+        Available forecasts keyed by cell; missing or expired cells are absent.
+        Empty input returns an empty dictionary without querying the database.
+
+    Raises:
+        sqlalchemy.exc.SQLAlchemyError: Reading the cached rows fails.
+    """
     if not cells:
         return {}
 
     key_to_cell = {_cell_key(cell): cell for cell in cells}
     now = datetime.now(UTC)
-    cache_rows = db.execute(
-        select(ForecastCache).where(
-            ForecastCache.cell_key.in_(key_to_cell.keys()),
-            ForecastCache.source == _SOURCE,
-            ForecastCache.expires_at > now,  # An expired row is a cache miss, not a hit.
-        )
-    ).scalars()
+    cache_query = select(ForecastCache).where(
+        ForecastCache.cell_key.in_(key_to_cell.keys()),
+        ForecastCache.source == _SOURCE,
+        ForecastCache.expires_at > now,  # An expired row is a cache miss, not a hit.
+    )
+    cache_rows = db.execute(cache_query).scalars()
 
-    return {key_to_cell[row.cell_key]: _deserialize(row) for row in cache_rows}
+    # Convert stored string keys back to the coordinate tuples used by the caller.
+    forecast_by_cell = {}
+    for row in cache_rows:
+        cell = key_to_cell[row.cell_key]
+        forecast_by_cell[cell] = _deserialize(row)
+    return forecast_by_cell
 
 
 def _store_in_cache(forecasts: list[open_meteo.Forecast], db: Session) -> None:
@@ -95,19 +123,25 @@ def _store_in_cache(forecasts: list[open_meteo.Forecast], db: Session) -> None:
 
     Rows use this store operation's timestamp for fetched_at and the 60-minute
     expiry. See CODE_NOTES.md#forecast-caching for the timestamp distinction.
+
+    Args:
+        forecasts: Provider forecasts, each identified by its requested cell coordinates.
+        db: Session receiving the cache rows; pending writes are flushed, not committed.
+
+    Raises:
+        sqlalchemy.exc.SQLAlchemyError: Merging or flushing the cache rows fails.
     """
     now = datetime.now(UTC)
     for forecast in forecasts:
         cell = (forecast.lat, forecast.lon)
-        db.merge(
-            ForecastCache(
-                cell_key=_cell_key(cell),
-                source=_SOURCE,
-                series=_serialize(forecast),
-                fetched_at=now,
-                expires_at=now + _CACHE_TTL,
-            )
+        cache_row = ForecastCache(
+            cell_key=_cell_key(cell),
+            source=_SOURCE,
+            series=_serialize(forecast),
+            fetched_at=now,
+            expires_at=now + _CACHE_TTL,
         )
+        db.merge(cache_row)
     # Autoflush is disabled; flush makes these writes visible to later reads in this session.
     db.flush()
 
@@ -125,15 +159,22 @@ def _serialize(forecast: open_meteo.Forecast) -> dict:
 def _deserialize(row: ForecastCache) -> open_meteo.Forecast:
     """Rebuild a Forecast from a cache row, preserving its original fetch time."""
     cached_data = row.series
-    lat, lon = (float(coordinate_text) for coordinate_text in row.cell_key.split(","))
+    lat_text, lon_text = row.cell_key.split(",")
+    lat = float(lat_text)
+    lon = float(lon_text)
     times = [datetime.fromisoformat(slot_time) for slot_time in cached_data["time"]]
-    series = {variable: values for variable, values in cached_data.items() if variable not in ("time", "elevation_m")}
+
+    # Separate weather-variable arrays from the elevation and timestamp metadata.
+    weather_series = {}
+    for variable, values in cached_data.items():
+        if variable not in ("time", "elevation_m"):
+            weather_series[variable] = values
     return open_meteo.Forecast(
         lat=lat,
         lon=lon,
         elevation_m=cached_data["elevation_m"],
         times=times,
-        series=series,
+        series=weather_series,
         # Preserve the row timestamp rather than the time of this cache lookup.
         fetched_at=row.fetched_at,
     )

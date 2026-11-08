@@ -21,7 +21,12 @@ export function AuthBar({ user, onAuthChange }: AuthBarProps) {
     if (detailsRef.current) detailsRef.current.open = false;
   }
 
-  /** Run the action chosen by the submit button, then clear credentials on success. */
+  /**
+   * Run the chosen account action, displaying failures and clearing credentials on success.
+   *
+   * @param event Form submission; its submitter selects login or registration without a page reload.
+   * @returns Resolves after validation or the request finishes; reports the account on success.
+   */
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     // The clicked submit button chooses the action; Enter defaults to the first (Log in).
@@ -34,7 +39,15 @@ export function AuthBar({ user, onAuthChange }: AuthBarProps) {
     setBusy(true);
     setError(null);
     try {
-      const account = action === "login" ? await login(email, password) : await register(email, password);
+      // Both actions return a public account identity; the API client handles the request.
+      let account: UserOut;
+      if (action === "login") {
+        account = await login(email, password);
+      } else {
+        account = await register(email, password);
+      }
+
+      // Tell App which account signed in, then clear the fields and close the panel.
       onAuthChange(account);
       setEmail("");
       setPassword("");

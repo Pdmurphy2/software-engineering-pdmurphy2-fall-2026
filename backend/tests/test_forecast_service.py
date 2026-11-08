@@ -82,6 +82,50 @@ def test_every_input_coordinate_gets_a_result_even_when_cells_collide(monkeypatc
     assert set(result.keys()) == set(checkpoint_coords)
 
 
+def test_distinct_cells_share_one_batch_and_keep_their_forecasts_matched(monkeypatch, db_session):
+    provider_calls = []
+
+    def fetch_forecasts(cells):
+        provider_calls.append(cells)
+        return [_fake_forecast(*cell) for cell in cells]
+
+    monkeypatch.setattr(forecast_service.open_meteo, "get_forecasts", fetch_forecasts)
+    checkpoint_coords = [(40.0, -105.0), (39.5, -106.0), (40.0, -105.0)]
+
+    result = forecast_service.get_forecasts(checkpoint_coords, db_session)
+
+    assert len(provider_calls) == 1
+    assert sorted(provider_calls[0]) == [(39.5, -106.0), (40.0, -105.0)]
+    assert set(result) == set(checkpoint_coords)
+    for coordinate in set(checkpoint_coords):
+        forecast = result[coordinate]
+        assert forecast is not None
+        assert (forecast.lat, forecast.lon) == coordinate
+
+
+def test_a_cache_hit_preserves_forecast_times_elevation_and_variable_arrays(monkeypatch, db_session):
+    coordinate = (39.5, -106.0)
+    source_forecast = _fake_forecast(*coordinate)
+    source_forecast.series["temperature_2m"] = [None]
+    source_forecast.series["wind_gusts_10m"] = [0.0]
+    provider_calls = []
+
+    def fetch_forecasts(cells):
+        provider_calls.append(cells)
+        return [source_forecast]
+
+    monkeypatch.setattr(forecast_service.open_meteo, "get_forecasts", fetch_forecasts)
+
+    forecast_service.get_forecasts([coordinate], db_session)
+    cached_forecast = forecast_service.get_forecasts([coordinate], db_session)[coordinate]
+
+    assert len(provider_calls) == 1
+    assert cached_forecast is not None
+    assert cached_forecast.times == source_forecast.times
+    assert cached_forecast.elevation_m == source_forecast.elevation_m
+    assert cached_forecast.series == source_forecast.series
+
+
 def test_fr28_a_cache_hit_reports_the_original_fetch_time_not_now(db_session):
     # An older, still-valid row must retain its timestamp when read from cache (FR-28).
     # Background: CODE_NOTES.md#forecast-caching.

@@ -23,8 +23,9 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
   const [error, setError] = useState<string | null>(null);
   const [busyTrailId, setBusyTrailId] = useState<string | null>(null);
   // Own ratings are local feedback for this session; the API returns only trail averages.
+  // Keys are trail IDs; values are this user's chosen stars.
   // Persistence limits: CODE_NOTES.md#catalog-view-state.
-  const [myRatings, setMyRatings] = useState<Record<string, number>>({});
+  const [ownRatingsByTrailId, setOwnRatingsByTrailId] = useState<Record<string, number>>({});
 
   // Handlers read this ref after await to check whether their initiating account is still active.
   // Background: CODE_NOTES.md#account-switching-a-live-ref-for-handlers-a-cancelled-flag-for-effects.
@@ -33,10 +34,11 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
     currentUserRef.current = currentUser;
   }, [currentUser]);
 
-  // Reload favorite-button state when the account changes.
+  // Reload favorite-button state when the account changes
   useEffect(() => {
-    // Discard local ratings belonging to the previous account.
-    setMyRatings({});
+
+    // Discard local ratings belonging to the previous account
+    setOwnRatingsByTrailId({});
 
     if (!currentUser) {
       setFavoriteIds(new Set());
@@ -44,7 +46,7 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
       setView("all");
       return;
     }
-    // Ignore this account's favorites response after cleanup changes the active account.
+    // Ignore this account's favorites response after cleanup changes the active account
     let cancelled = false;
     listFavorites()
       .then((favorites) => {
@@ -82,26 +84,40 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
   /**
    * Submit a rating and update the average plus local "Your rating" feedback.
    * Errors are displayed locally; results are ignored if the account changed.
+   * Walkthrough: CODE_NOTES.md#follow-a-rating-from-click-to-database.
    * @param trail Catalog trail being rated.
    * @param stars Whole-star rating from 1 through 5.
+   * @returns Resolves after updating the display, handling an error, or skipping a missing CSRF token.
    */
   async function handleRate(trail: Trail, stars: number) {
+    // A missing readable CSRF cookie skips this write, even if React still has account state.
     const csrfToken = getCookie("csrf_token");
-    if (!csrfToken) return; // A mutation needs the readable CSRF token, even if account state is present.
-    const requestedBy = currentUser;
+    if (!csrfToken) return;
+    const userAtRequestStart = currentUser;
     setBusyTrailId(trail.id);
     setError(null);
+
     try {
-      const updated = await rateTrail(trail.id, stars, csrfToken);
-      // Account-switch guard. Background:
+      // The API saves this user's rating and returns the trail with its new average/count.
+      const updatedTrail = await rateTrail(trail.id, stars, csrfToken);
+
+      // Ignore a response belonging to an account that has since signed out or changed.
+      // currentUser is captured by this handler; the ref holds the latest account.
       // CODE_NOTES.md#account-switching-a-live-ref-for-handlers-a-cancelled-flag-for-effects.
-      if (currentUserRef.current?.id !== requestedBy?.id) return;
+      if (currentUserRef.current?.id !== userAtRequestStart?.id) return;
+
+      // Replace just the rated trail; keep every other trail in the displayed list.
       setTrails((currentTrails) =>
-        currentTrails.map((listedTrail) => (listedTrail.id === updated.id ? updated : listedTrail)),
+        currentTrails.map((listedTrail) => {
+          if (listedTrail.id === updatedTrail.id) return updatedTrail;
+          return listedTrail;
+        }),
       );
-      setMyRatings((current) => ({ ...current, [trail.id]: stars }));
+
+      // The response contains the average, so remember the personal choice separately
+      setOwnRatingsByTrailId((currentRatings) => ({ ...currentRatings, [trail.id]: stars }));
     } catch (err) {
-      if (currentUserRef.current?.id !== requestedBy?.id) return;
+      if (currentUserRef.current?.id !== userAtRequestStart?.id) return;
       setError(err instanceof TrailsError ? `${err.code}: ${err.message}` : String(err));
     } finally {
       // Release the busy indicator even if an account change caused the response to be ignored.
@@ -205,7 +221,7 @@ export function TrailCatalog({ currentUser, onPlanTrail }: TrailCatalogProps) {
             {currentUser && (
               <div className="trail-card-rating">
                 <span className="hint">Your rating:</span>
-                <StarRating value={myRatings[trail.id] ?? null} onRate={(stars) => handleRate(trail, stars)} />
+                <StarRating value={ownRatingsByTrailId[trail.id] ?? null} onRate={(stars) => handleRate(trail, stars)} />
               </div>
             )}
             <button type="button" onClick={() => onPlanTrail(trail)}>

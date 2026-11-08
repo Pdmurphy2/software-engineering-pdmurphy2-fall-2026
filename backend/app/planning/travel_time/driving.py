@@ -28,25 +28,35 @@ def cumulative_times(
     cumulative_seconds = [0.0] * len(geometry)
 
     for step in steps:
-        # Measure the segments between the step's starting and ending points.
+        # Measure each neighboring pair between the step's starting and ending points.
         start_index, end_index = step.way_points
-        segment_lengths_km = [
-            haversine_km(
-                geometry[point_index][0], geometry[point_index][1],
-                geometry[point_index + 1][0], geometry[point_index + 1][1],
+        segment_lengths_km = []
+        for point_index in range(start_index, end_index):
+            segment_start_point = geometry[point_index]
+            segment_end_point = geometry[point_index + 1]
+            # Geometry stores longitude first; horizontal distance ignores elevation.
+            segment_length_km = haversine_km(
+                segment_start_point[0], segment_start_point[1],
+                segment_end_point[0], segment_end_point[1],
             )
-            for point_index in range(start_index, end_index)
-        ]
+            segment_lengths_km.append(segment_length_km)
         step_distance_km = sum(segment_lengths_km)
 
         # Continue from the step's start time and add each segment's share.
         elapsed_seconds = cumulative_seconds[start_index]
         for segment_offset, segment_length_km in enumerate(segment_lengths_km):
-            # If all segments have zero length, give the first the full duration.
-            duration_fraction = (
-                (segment_length_km / step_distance_km) if step_distance_km > 0 else float(segment_offset == 0)
-            )
-            elapsed_seconds += step.duration_s * duration_fraction
-            cumulative_seconds[start_index + 1 + segment_offset] = elapsed_seconds
+            # Share time by length. A zero-length step gives all its time to the first segment.
+            if step_distance_km > 0:
+                duration_fraction = segment_length_km / step_distance_km
+            elif segment_offset == 0:
+                duration_fraction = 1.0
+            else:
+                duration_fraction = 0.0
+
+            # Record the elapsed time at this segment's ending route point.
+            segment_duration_s = step.duration_s * duration_fraction
+            elapsed_seconds += segment_duration_s
+            segment_end_index = start_index + 1 + segment_offset
+            cumulative_seconds[segment_end_index] = elapsed_seconds
 
     return cumulative_seconds

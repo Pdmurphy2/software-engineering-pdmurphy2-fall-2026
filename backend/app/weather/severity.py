@@ -6,18 +6,22 @@ Rule background: CODE_NOTES.md#forecast-series-and-severity-inputs.
 
 
 def _mph_to_kmh(mph: float) -> float:
+    """Convert miles per hour to kilometers per hour."""
     return mph * 1.60934
 
 
 def _mi_to_m(mi: float) -> float:
+    """Convert miles to meters."""
     return mi * 1609.34
 
 
 def _in_to_mm(inches: float) -> float:
+    """Convert inches to millimeters."""
     return inches * 25.4
 
 
 def _f_to_c(fahrenheit: float) -> float:
+    """Convert degrees Fahrenheit to degrees Celsius."""
     return (fahrenheit - 32) * 5 / 9
 
 
@@ -35,7 +39,7 @@ _WEATHER_CODE_SEVERITY: dict[int, int] = {
 }
 _WEATHER_CODE_DRIVING_OVERRIDES: dict[int, int] = {45: 2, 48: 2, 56: 4, 57: 4, 66: 4, 67: 4}
 
-# Each entry is (threshold, severity) -- every rule that matches counts, not just the closest/highest.
+# Each entry is (threshold, severity); check all rules and keep the highest matching severity.
 _WIND_GUST_KMH: dict[str, list[tuple[float, int]]] = {
     "driving": [(_mph_to_kmh(35), 2), (_mph_to_kmh(50), 3), (_mph_to_kmh(65), 4)],
     "hiking": [(_mph_to_kmh(25), 2), (_mph_to_kmh(40), 3), (_mph_to_kmh(55), 4)],
@@ -73,16 +77,33 @@ def score(slot: dict, mode: str) -> int:
     # Start with the weather code, then add rules for each available measurement.
     severities = [_weather_code_severity(slot["weather_code"], mode)]
 
-    if slot.get("wind_gust_kmh") is not None:
-        severities.append(_max_matching(_WIND_GUST_KMH[mode], slot["wind_gust_kmh"], _at_least))
-    if slot.get("precip_rate_mm_h") is not None:
-        severities.append(_max_matching(_PRECIP_RATE_MM_H, slot["precip_rate_mm_h"], _at_least))
-    if slot.get("visibility_m") is not None:
-        rules = _VISIBILITY_M.get(mode, [])
-        severities.append(_max_matching(rules, slot["visibility_m"], _below))
-    if slot.get("temperature_c") is not None:
-        severities.append(_temperature_severity(slot["temperature_c"], mode))
+    # Wind becomes hazardous at or above a mode-specific gust threshold.
+    wind_gust_kmh = slot.get("wind_gust_kmh")
+    if wind_gust_kmh is not None:
+        wind_rules = _WIND_GUST_KMH[mode]
+        wind_severity = _max_matching(wind_rules, wind_gust_kmh, _at_least)
+        severities.append(wind_severity)
 
+    # Precipitation is an hourly-equivalent rate; its threshold is shared by both modes.
+    precip_rate_mm_h = slot.get("precip_rate_mm_h")
+    if precip_rate_mm_h is not None:
+        precipitation_severity = _max_matching(_PRECIP_RATE_MM_H, precip_rate_mm_h, _at_least)
+        severities.append(precipitation_severity)
+
+    # Visibility becomes hazardous below its cutoff; zero visibility is a valid measurement.
+    visibility_m = slot.get("visibility_m")
+    if visibility_m is not None:
+        visibility_rules = _VISIBILITY_M.get(mode, [])
+        visibility_severity = _max_matching(visibility_rules, visibility_m, _below)
+        severities.append(visibility_severity)
+
+    # Either extreme cold or extreme heat can trigger a temperature band.
+    temperature_c = slot.get("temperature_c")
+    if temperature_c is not None:
+        temperature_severity = _temperature_severity(temperature_c, mode)
+        severities.append(temperature_severity)
+
+    # Keep the worst result across all available measurements (FR-22).
     return max(severities)
 
 
@@ -107,21 +128,26 @@ def _max_matching(rules: list[tuple[float, int]], value: float, matches) -> int:
     Args:
         rules: (Threshold, severity) pairs in the measurement's units.
         value: Measurement to compare with each threshold.
-        matches: Function returning whether (value, threshold) meets a rule.
+        matches: Comparison function for (value, threshold): _at_least uses >=
+            for wind/precipitation, while _below uses < for visibility.
 
     Returns:
         Highest matching severity, or zero when no rule matches.
     """
-    matching_severities = [severity for threshold, severity in rules if matches(value, threshold)]
+    # Collect every matching rule, since several thresholds can apply to one measurement.
+    matching_severities = []
+    for threshold, rule_severity in rules:
+        if matches(value, threshold):
+            matching_severities.append(rule_severity)
     return max(matching_severities, default=0)
 
 
 def _temperature_severity(temperature_c: float, mode: str) -> int:
     """Return the highest band severity at or beyond a cold/hot boundary."""
-    bands = _TEMPERATURE_BANDS_C.get(mode, [])
-    matching_severities = [
-        severity
-        for lower_c, upper_c, severity in bands
-        if temperature_c <= lower_c or temperature_c >= upper_c
-    ]
+    # A temperature can cross multiple bands; include all of them before choosing the worst.
+    temperature_bands = _TEMPERATURE_BANDS_C.get(mode, [])
+    matching_severities = []
+    for lower_c, upper_c, rule_severity in temperature_bands:
+        if temperature_c <= lower_c or temperature_c >= upper_c:
+            matching_severities.append(rule_severity)
     return max(matching_severities, default=0)

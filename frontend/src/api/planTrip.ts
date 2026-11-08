@@ -1,5 +1,6 @@
 /** Trip-planning requests and translation of HTTP error responses. */
 import type { PlanRequest, PlanResponse } from "./types";
+import { readApiError } from "./readApiError";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
@@ -29,18 +30,7 @@ export async function planTrip(request: PlanRequest): Promise<PlanResponse> {
   });
 
   if (!response.ok) {
-    let code = "UNKNOWN_ERROR";
-    let message = `Request failed (${response.status})`;
-    // Application errors live under detail.error; validation errors may use a different shape.
-    try {
-      const body = await response.json();
-      if (body?.detail?.error) {
-        code = body.detail.error.code;
-        message = body.detail.error.message;
-      }
-    } catch {
-      // response body wasn't JSON -- keep the generic message above
-    }
+    const { code, message } = await readApiError(response);
     throw new PlanTripError(code, message);
   }
 

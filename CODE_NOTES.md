@@ -9,11 +9,13 @@ architectural choices. This reference links to those records instead of repeatin
 
 Topics:
 
+- [Event walkthrough](#event-walkthrough)
 - [Provider adapters](#provider-adapters)
 - [Weather window evaluation](#weather-window-evaluation)
 - [Forecast caching](#forecast-caching)
 - [Auth and sessions](#auth-and-sessions)
 - [Trail catalog](#trail-catalog)
+- [Frontend API errors](#frontend-api-errors)
 - [Frontend request races](#frontend-request-races)
 - [Trip form and result display](#trip-form-and-result-display)
 - [Keyboard accessibility](#keyboard-accessibility)
@@ -22,12 +24,327 @@ Topics:
 - [Checkpoint placement](#checkpoint-placement)
 - [Trip planning order](#trip-planning-order)
 
+## Event walkthrough
+
+This is a map of the current application's user actions, automatic effects, and API-only actions.
+Trace one action at a time: **trigger → handler → request, if any → lasting data → display**.
+The frontend entry is [main.tsx](frontend/src/main.tsx); its main state owner is
+[App.tsx](frontend/src/App.tsx). API paths below all start with `/api/v1`.
+
+An event handler runs because something happened, such as a click. Calling a state setter asks React
+to render the component again. Props carry the resulting values and callbacks to children. An effect
+runs after rendering when its listed dependencies change; it handles outside work such as requests
+or Leaflet updates. A callback is just a function passed to another component to call later.
+
+### Opening or reloading the application
+
+1. `main.tsx` mounts `App`. Its initial state selects hiking, the Blue Lakes endpoints, average
+   pace, out-and-back, and the browser's current local departure time. Reloading resets this
+   in-memory form and result state; it does not erase database rows or browser cookies.
+2. `MapView` creates a Leaflet map, tile layer, and layer group. It draws endpoint markers and fits
+   the initial view. Tile requests go from the browser to OpenStreetMap tile servers, independently
+   of the FastAPI planning API.
+3. App's session effect calls `api/auth.ts::me()` → `GET /auth/me` → `auth.py::me()` →
+   `deps.py::get_current_user()`. The dependency verifies the session JWT and loads its user row.
+   Success returns public ID/email. A 401 becomes `null` in the client. Other failures now display
+   a message while public planning stays available. Effect cleanup ignores replies from a discarded
+   effect run; it does not cancel the HTTP request.
+4. `TrailCatalog` is mounted even when its panel is hidden. Its effect waits 300 ms and loads the
+   public catalog. A restored account causes its account-dependent effects to run as well.
+
+Development `StrictMode` deliberately repeats effect setup/cleanup checks. An empty dependency list
+means setup on mount, with cleanup on unmount; it does not promise one network request in development.
+
+### Opening account controls, typing credentials, registering, and logging in
+
+Implementation: [AuthBar.tsx](frontend/src/components/AuthBar.tsx), [auth.ts](frontend/src/api/auth.ts),
+[auth.py](backend/app/api/auth.py), and [auth_schemas.py](backend/app/api/auth_schemas.py).
+
+- Clicking the account summary opens/closes a native HTML `details` element. Typing changes local
+  `email` and `password` state; neither action sends credentials to the server.
+- Submitting calls `AuthBar.handleSubmit`. `preventDefault()` prevents normal form navigation.
+  The clicked submit button selects register or login; Enter normally uses the first, Log in.
+  Browser field validation and the frontend registration-length check can stop submission early.
+- Registration calls `register(email, password)` → `POST /auth/register`. Pydantic validates email
+  and minimum password length and lowercases email. The handler rejects a known email, hashes the
+  password with Argon2id, adds a `User`, and flushes the insert. The database stores the hash, never
+  the plaintext password. Successful request cleanup commits the transaction.
+- Login calls `login(email, password)` → `POST /auth/login`. The handler looks up the normalized
+  email and verifies its stored hash. Unknown email or wrong password returns 401.
+- Both successful actions set a signed session cookie and an independent readable CSRF cookie,
+  return public ID/email, and call `onAuthChange(account)`. App stores the account; AuthBar clears
+  credentials and closes the panel. Failure displays a local error; `finally` releases busy state.
+
+`credentials: "include"` allows the browser to include/accept cookies for these requests. JavaScript
+cannot read the HttpOnly session cookie. See [browser authentication boundaries](#browser-authentication-boundaries).
+
+### Logging out and reacting to an account change
+
+`AuthBar.handleLogout` → `api/auth.ts::logout()` → `POST /auth/logout`. The client echoes the readable
+CSRF cookie in a header. The backend requires a current account plus matching CSRF cookie/header,
+then clears both cookies and returns 204 (no response body). Only after success does the frontend
+call `onAuthChange(null)` and close the panel. Logout does not revoke a copied, unexpired JWT.
+
+When App's `currentUser` changes, `TrailCatalog` receives the new prop. It clears local personal-rating
+feedback. Signed-out state clears favorite IDs and selects All Trails; signed-in state fetches
+`GET /me/favorites` to populate favorite buttons. Its list-loading effect also reruns. Cleanup flags
+ignore obsolete effect replies; mutation handlers compare the initiating account with a current-user
+ref before updating the screen. These checks do not undo a write the server already accepted.
+
+### Switching planning panels
+
+Browse trails calls `handleBrowseTrails`: disable map picking and select the trails panel. Plan a
+route selects the route panel. These clicks do not calculate a route or save anything. The catalog
+stays mounted behind `hidden`, preserving its query and view across switches and trip results.
+PlaceSearch components in the route form can unmount when leaving that form and lose their local
+search text; the coordinate values remain in App.
+
+### Focusing, editing, and leaving coordinate inputs
+
+Implementation: [CoordinateInputs.tsx](frontend/src/components/CoordinateInputs.tsx) and App.
+
+- Focus calls `rememberCoordinateBeforeEdit`, storing the old text in a ref.
+- Each edit calls the parent's latitude/longitude setter. The child owns no coordinate state.
+  App keeps strings so blank and partially typed values remain editable. `toPoint` derives numeric
+  coordinates for the map/submission; blanks and NaN conversions produce `null`. Geographic bounds
+  are validated by the API when submitting.
+- Blur calls `finishMainCoordinateEdit` or `finishHikeCoordinateEdit`. If the text did not change,
+  nothing is cleared. A changed main endpoint clears both results; a changed additional-hike endpoint
+  clears only that hike. Both invalidate pending submissions and request a map fit.
+
+Typing can redraw map markers before blur. Request invalidation happens on the changed field's blur,
+not every keystroke. No coordinate edit calls the planning API by itself.
+
+### Typing a place search, choosing a suggestion, and leaving suggestions
+
+Implementation: [PlaceSearch.tsx](frontend/src/components/PlaceSearch.tsx),
+[geocode.ts](frontend/src/api/geocode.ts), [geocode.py](backend/app/api/geocode.py).
+
+1. `handleQueryChange` stores text and opens suggestions.
+2. The query effect waits 300 ms. A newer edit clears the previous timer; cleanup also marks any
+   earlier in-flight response obsolete. This is debouncing: wait for a pause before requesting.
+3. `searchPlaces` skips requests for fewer than two trimmed characters. Otherwise it sends
+   `GET /geocode?q=...`. The handler calls `ors.geocode`, which requests up to five US matches and
+   returns label/latitude/longitude. No application database rows are written. Search failures
+   leave an empty suggestion list, so manual entry remains possible.
+4. Clicking a suggestion calls the parent's `onSelect(place)`. App fills the corresponding coordinate
+   strings, invalidates the affected result, and asks the map to fit. The search widget shows the
+   chosen label and closes. Setting that label also changes its query and can run another search
+   effect even though suggestions are closed.
+5. Focus opens available suggestions. Blur closes them only when focus leaves the whole widget;
+   tabbing to a result button keeps it open. These focus changes do not themselves request a plan.
+
+### Arming a map pick and clicking the map
+
+The adjacent Pick on map button toggles `pickMode` for origin, destination, or hike destination.
+`MapView` installs a Leaflet click listener while picking is active. A click calls
+`onPick(lat, lon)` → `App.handleMapPick`, filling the selected coordinate strings and clearing the
+affected results. It then sets `pickMode` to `null`, removing the listener. Picking preserves the
+current map camera rather than requesting a fit. Ordinary panning/zooming changes Leaflet's view,
+may load tiles, and does not plan a trip or save a database row.
+
+### Changing mode, departure, pace, or hiking options
+
+These controls call named App handlers, store the new setting, and clear affected results. None
+submits a new plan automatically. Every action below also invalidates the entire pending submission:
+
+| Change | Handler | Displayed results cleared |
+| --- | --- | --- |
+| Driving/hiking | `handleModeChange` | Both |
+| Departure time | `handleDepartureChange` | Both |
+| Pace | `handlePaceChange` | Primary hike in hiking mode; additional hike in driving mode |
+| Out and back | `handleOutAndBackChange` | The hike using that option |
+| Continue with a hike | `handleIncludeHikeChange` | Additional hike |
+
+Departure stays local input text until submission converts it with `toISOString()`. Out-and-back
+applies only to hiking. Changing a hiking option can invalidate a pending drive too, because one
+submission ID covers the complete request sequence. See [trip form actions](#trip-form-actions).
+
+### Browsing/searching trails and switching All Trails/My Favorites
+
+Implementation: [TrailCatalog.tsx](frontend/src/components/TrailCatalog.tsx),
+[trails.ts](frontend/src/api/trails.ts), [trails.py](backend/app/api/trails.py).
+
+The list effect runs after query, view, or account changes, with a 300 ms delay. All Trails calls
+`listTrails(query)` → `GET /trails` → `list_trails`. SQL loads the seeded catalog, optionally filtering
+names with case-insensitive `ILIKE`, and orders by name. `%` and `_` retain SQL wildcard meanings.
+`_to_trail_out` reads the average/count of saved ratings for each trail.
+
+My Favorites calls `listFavorites()` → `GET /me/favorites` → `list_favorites`. Authentication resolves
+the user, and SQL joins trails to that user's favorite rows. This view ignores the public search
+query. Both actions replace `trails` state with returned objects; failures display an error. Browsing
+reads database rows without changing ratings/favorites.
+
+### Choosing Plan this trail
+
+The catalog calls `onPlanTrail(trail)` → `App.handlePlanTrail`. App selects hiking and the route
+panel, copies the catalog trailhead/destination into form state, turns off an unrelated additional
+hike, clears results, invalidates pending requests, and requests a map fit. It fills the form without
+submitting a route request. Catalog distance/elevation are seed measurements; an actual plan computes
+its own route and totals.
+
+### Rating or re-rating a trail
+
+`StarRating.onRate(stars)` → `TrailCatalog.handleRate(trail, stars)` → `rateTrail` →
+`POST /trails/{id}/rating` → `trails.py::rate_trail`. The session identifies the user, CSRF is checked,
+and the body validates 1–5 stars. The handler inserts or updates the row identified by trail ID plus
+user ID, flushes, and returns the trail with recalculated average/count. The database dependency commits.
+The catalog replaces that trail and records the personal stars in local state, unless the account
+changed while waiting. Missing readable CSRF skips the request; other failures reach its error display.
+
+The saved personal rating persists in PostgreSQL, but its separate display value is currently local
+because the API returns the public average/count. Reload/account change can clear Your rating without
+removing its contribution to the average. The [full worked rating trace](#follow-a-rating-from-click-to-database)
+explains callbacks, `.map`, object spread, the composite key, and `flush` versus commit.
+
+### Favoriting and unfavoriting a trail
+
+`handleToggleFavorite` reads the CSRF cookie and checks local `favoriteIds`.
+Favoriting calls `favoriteTrail` → `POST /trails/{id}/favorite` → `favorite_trail`: require session/CSRF,
+verify the trail exists, and insert a user/trail join row if absent. Unfavoriting calls
+`unfavoriteTrail` → `DELETE /trails/{id}/favorite` → `unfavorite_trail`, deleting the row if present.
+Both return 204 and commit through request cleanup. Repeating either completed operation is harmless;
+simultaneous conflicting inserts remain an accepted database-race gap (ADR-022).
+
+After success, the catalog copies and updates its `Set` of favorite IDs. Removing a favorite while
+viewing My Favorites also removes that trail from the displayed list. These updates are skipped if
+the account changed; errors are displayed locally. With no readable CSRF cookie, the handler skips
+the write. The Set is browser state; the database join row provides persistence.
+
+### Submitting one driving or hiking plan
+
+Implementation: [App.tsx](frontend/src/App.tsx), [planTrip.ts](frontend/src/api/planTrip.ts),
+[trips.py](backend/app/api/trips.py), [trip_planner.py](backend/app/planning/trip_planner.py).
+
+1. `handleSubmit` prevents navigation and requires parsed endpoints. A missing required point sets
+   an error and returns before sending a request. The API remains responsible for geographic ranges.
+2. Increment `latestSubmissionIdRef` and capture `submissionId`. Set loading, clear error/old results,
+   convert local departure to a UTC ISO string, and call `planTrip` → `POST /trips/plan`.
+3. Pydantic checks mode, coordinates, date parsing, pace, and options. `plan_trip` passes validated
+   inputs to `trip_planner.plan`, converting named coordinates into longitude-first routing tuples.
+4. ORS supplies route geometry. For an out-and-back hike, append its reversed path, omitting the
+   duplicate turnaround point. Reject hiking routes over 50 km, including any return path.
+5. Driving shares each provider step's duration among its route segments by distance and rejects
+   durations over 12 hours. Hiking smooths elevations, measures slope over walked-path windows,
+   and applies Tobler's speed formula with the selected pace. Missing slope endpoints are modeled
+   as flat. Both return elapsed seconds aligned with route points.
+6. Generate checkpoints at regular 15-minute travel offsets and final arrival. Interpolate between
+   surrounding route points when needed. Drop a target less than two minutes before arrival, so
+   a very short trip can have only an arrival checkpoint.
+7. Group checkpoint coordinates into 0.02-degree cells. Read unexpired cache rows; fetch missing
+   cells together from Open-Meteo and store them with a 60-minute expiry. These are the database
+   writes planning can produce; the trip itself is not saved.
+8. For each checkpoint, round ETA to the nearest quarter hour and inspect that slot plus/minus
+   15 minutes. Score known slots from weather code and mode-specific thresholds; select the worst
+   slot with precipitation/wind tie-breakers. No usable slots means Unknown, not Clear. Track the
+   first checkpoint with the highest known severity and count unknown checkpoints separately.
+9. `trips.py::_to_response` builds response schemas with longitude-first map coordinates and
+   checkpoint/summary data. The client parses JSON. Only the current submission updates React state.
+10. `setPrimaryResult` opens `TripResults`. `MapView` draws the route and weather-colored checkpoints;
+    summary and timeline format metric measurements into display units. `finally` releases loading
+    only if this submission is still current.
+
+The API maps no route/route too long to 400 and handled routing-provider failures to 502. A handled
+weather-provider failure leaves unavailable cells as Unknown and can still return a route. Database
+or unexpected parsing failures are not all converted into domain errors. FastAPI validation failures
+use 422; current frontend error parsing shows an HTTP-status fallback for those bodies.
+
+### Planning a drive followed by a hike
+
+This is a frontend sequence of two ordinary planning requests. Submit the drive first with driving
+out-and-back disabled. After it completes, display it and request the hike using the driving
+destination as origin and the drive's returned arrival timestamp as departure. The explicit
+`hikeDestinationPoint` guard supplies a non-null destination without a TypeScript `!` assertion.
+The second request runs the same backend pipeline in hiking mode. While pending, the results page
+says Planning hike. Success adds a leg switcher and combined totals; failure keeps the completed drive
+visible with an error. No drive-home leg or extra rest time is added.
+
+### Editing settings or starting over while a response is pending
+
+Each relevant change increments the latest submission ID. An older handler still holds its captured
+ID, so its checks after `await` stop it from displaying success/errors or releasing a newer request's
+loading indicator. This ignores obsolete responses; it does not cancel provider calls or undo cache
+writes. See [the submission counter](#a-multi-step-submission-a-shared-generation-counter).
+
+### Selecting results, switching legs, showing details, and planning again
+
+Implementation: [TripResults.tsx](frontend/src/components/TripResults.tsx) and
+[MapView.tsx](frontend/src/components/MapView.tsx).
+
+- Clicking a checkpoint list button sets `selectedCheckpointSeq`. Clicking its map circle calls
+  the same setter through `onSelectCheckpoint`. MapView highlights the selected circle, opens its
+  popup, and pans to it. Neither action fetches fresh weather.
+- Drive/Hike buttons call `chooseLeg`, select one of the already-returned results, and clear the
+  checkpoint selection. The map fits when the displayed route changes; selecting a checkpoint
+  does not fit the whole route again. Combined totals still include both legs.
+- Show details/Hide details toggles `showDetails` and the existing timeline's visibility. Hovering
+  condition text can show a browser tooltip with forecast retrieval/worst-slot times. No API call.
+- Plan another route calls App's `handlePlanAnother`: invalidate pending work, clear results/error,
+  stop loading/picking, and select the route panel. Existing form values and catalog state remain.
+  The results map is removed and the planning map is recreated. It does not delete saved data.
+
+### Shared request behavior and API-only actions
+
+All registered routes live under `/api/v1` in [main.py](backend/app/main.py). Authentication checks
+are declared per endpoint; public planning does not require login. For database-backed requests,
+`get_db` provides a session, commits successful work, rolls back exceptions, and always closes.
+`flush()` sends pending SQL within that transaction; it is not the commit. See
+[API authentication checks](#api-authentication-checks) for which requests require session/CSRF.
+
+API clients check `response.ok` because `fetch` does not reject merely for an HTTP error status.
+`readApiError` reads application `detail.error` fields or supplies an HTTP-status fallback; callers
+throw their named errors. Network/JSON failures can also reach component catches. Provider adapters
+use a shared retry helper for temporary failures, not a background worker. See
+[provider retry scope](#provider-retry-scope) and [frontend API errors](#frontend-api-errors).
+
+These implemented endpoints are available through direct requests or FastAPI's interactive docs,
+without a dedicated current frontend action:
+
+| Request | Handler and effect |
+| --- | --- |
+| `GET /trails/{id}` | `get_trail` returns one trail plus aggregate rating; missing trail is 404. |
+| `DELETE /trails/{id}/rating` | `delete_rating` requires session/CSRF, removes the caller's rating if present, and returns 204. The next catalog read recalculates its average/count. |
+| `GET /health` | `health` executes `SELECT 1` to check database connectivity and returns status. |
+
+Starting the API loads settings and registers routers; it does not automatically run Alembic.
+Applying migrations creates/changes tables, including the five seeded trails. There is no background
+forecast refresher, saved-trip event, notification delivery, or admin workflow in the running build.
+
 ## Provider adapters
 
 Implementation: [retry.py](backend/app/providers/retry.py), [ors.py](backend/app/providers/ors.py),
 [open_meteo.py](backend/app/providers/open_meteo.py). Regression tests:
 [test_retry.py](backend/tests/test_retry.py), [test_ors_provider.py](backend/tests/test_ors_provider.py),
 [test_open_meteo_provider.py](backend/tests/test_open_meteo_provider.py).
+
+### ORS routing and place search
+
+`get_route` and `geocode` both call HeiGIT services, with different request formats:
+
+| Request setting | Routing | Place search |
+| --- | --- | --- |
+| HTTP method and path | POST `/openrouteservice/v2/directions/{profile}/geojson` | GET `/pelias/v1/search` |
+| API key | `Authorization` header | `api_key` query parameter |
+| Inputs | Longitude-first origin/destination arrays; elevation requested for hiking | Search text, `boundary.country=US`, `size=5` |
+| Timeout | 10 seconds | 10 seconds |
+
+The API key identifies the application to ORS. User login has a separate purpose: the session cookie
+identifies a user to this backend (see [Auth and sessions](#auth-and-sessions)).
+
+The two HTTP helpers pass named `send_request` callbacks to `request_with_retry`. Each callback
+sends one HTTP request. The helper checks the returned status and decodes JSON afterward; payload
+parsing failures propagate rather than being retried. Separate HTTP helpers keep the different
+authentication and 404 policies visible while sharing the retry loop.
+
+Place search maps features to `Place(label, lat, lon)` in provider order. A successful response with
+no features becomes an empty list. Route parsing reads the first feature and its first segment,
+keeping longitude-first geometry and adding None when a point has no elevation coordinate. Step
+distances remain meters, durations remain seconds, and `way_points` are indices into that geometry.
+A routing 404 with ORS's error payload raises `RouteNotFoundError` with the provider's message;
+other error statuses raise `ProviderError`.
+
+The existing endpoint tests also pin outgoing coordinates, hiking elevation, key placement, search
+filters, and timeouts using a dummy key and recorded responses. No live ORS requests are needed.
 
 ### Provider retry scope
 
@@ -78,6 +395,12 @@ elevations; using returned coordinates as dictionary keys would lose that distin
 normalizes a single-location object into a list before pairing entries. Regression coverage is in
 [test_open_meteo_provider.py](backend/tests/test_open_meteo_provider.py).
 
+`get_forecasts` builds comma-separated latitude and longitude parameters in input order. Its named
+`send_request` callback performs one HTTP request each time the retry helper invokes it. Afterward,
+the adapter normalizes the JSON response and pairs locations with requested cells. `_parse_forecast`
+labels the requested UTC timestamps and separates the timestamp list from the provider's variable
+arrays. JSON/payload parsing remains outside the retry callback and propagates failures unchanged.
+
 Forecast variables retain provider names until the window evaluator extracts one slot. Precipitation
 is a 15-minute sum in millimeters; multiplying by four produces the hourly-equivalent rate required
 by severity thresholds. Each array is expected to align with the forecast timestamps.
@@ -107,6 +430,41 @@ converted once at import time, so a number in the code is still checkable agains
 directly. `window.evaluate(eta, forecast, mode)` rounds the ETA to the nearest 15-minute mark
 (ADR-006), scores the slot at that mark plus the ones 15 minutes before and after, and keeps the
 worst (tie-broken by precipitation rate, then wind gust).
+
+### Severity comparisons
+
+`score` names each optional measurement, skips it only when its value is `None`, and collects its
+severity. A value of zero is still evaluated. The threshold helpers check every applicable rule
+with an ordinary loop and return the highest matching severity, or zero when none match.
+
+| Measurement | When a threshold matches |
+|---|---|
+| Wind gust and precipitation rate | Value is greater than or equal to the threshold (`>=`). |
+| Visibility | Value is strictly below the threshold (`<`). |
+| Temperature | Value is at or below the cold boundary, or at or above the hot boundary. |
+
+`_max_matching` receives `_at_least` or `_below` to choose the comparison used by its loop.
+`_temperature_severity` checks both ends of each temperature band. The comparison directions matter
+at exact cutoffs: driving visibility of 1609.34 m (one mile) does not trigger the below-one-mile rule.
+The visibility cases in [test_severity.py](backend/tests/test_severity.py) cover the cutoffs, lower
+values, the different travel modes, and zero visibility.
+
+### Unknown window results
+
+`evaluate` scores the three times around the rounded ETA and keeps only slots whose severity is
+not `None`. A clear severity of zero is a known result and remains in the list. If no forecast
+exists or no slots can be scored, `_unavailable_result` builds the same Unknown weather fields;
+the caller supplies the retrieval timestamp:
+
+| Situation | `forecast_fetched_at` |
+|---|---|
+| No forecast was available | `None`. |
+| A forecast was fetched but has no usable slots at this ETA | The forecast's retrieval timestamp. |
+
+When some slots are known, `has_missing_slots` records whether fewer than three were usable.
+The existing policy sets `partial_data` only when that is true and the worst known severity is
+below 2. The all-unknown result has `partial_data=False` and `data_quality="UNAVAILABLE"`.
+The all-unknown-window regression also checks that a supplied forecast's retrieval time is retained.
 
 ### Why data_quality is anchored to fetch time, not evaluation time
 
@@ -145,6 +503,24 @@ the caller owns that boundary, but it does flush after writing, since the sessio
 off and a later read in the same session (a repeated request, or this module's own cache-hit
 test) otherwise wouldn't see what was just written.
 
+`get_forecasts` keeps the coordinate mapping separate from the cell cache:
+
+| Mapping | Key → value |
+|---|---|
+| `cell_by_coordinate` | Original checkpoint coordinate → rounded cache cell. |
+| `forecast_by_cell` | Cache cell → available forecast, from a cached row or a fresh fetch. |
+| `forecasts_by_coordinate` | Original coordinate → its forecast, or `None` when unavailable. |
+
+The plain loops preserve one result entry per distinct input coordinate, including coordinates
+that share a cell. Missing cells are fetched in one provider batch, and the returned forecasts are
+paired with those same cells. `_load_from_cache` names its SQL query before executing it;
+`_store_in_cache` names each row before merging it into the session.
+
+The cache JSON contains `elevation_m`, ISO timestamp strings under `time`, and the weather-variable
+arrays. `_deserialize` parses the coordinate key and timestamps, then copies only the variable
+arrays into `Forecast.series`. The round-trip regression checks timestamps, elevation, and arrays
+containing both `None` and zero; those values retain their distinct meanings.
+
 A weather-provider failure degrades only the cells that needed a live fetch to Unknown (NFR-4)
 -- cells already served from cache are unaffected, since the outage never touches them.
 `forecast_fetched_at` on a cache hit is the row's own original fetch time, not the moment it was
@@ -170,6 +546,42 @@ Passwords are hashed with Argon2id (`security.hash_password`). Sessions use a si
 seven-day expiry, carried in an HttpOnly, Secure, SameSite=Lax cookie. Authenticated mutations also
 check the readable `csrf_token` cookie against the `X-CSRF-Token` request header.
 
+`AuthBar.handleSubmit` uses the chosen submit button to select login or registration. Its explicit
+branches call the corresponding API function, then share the success steps: report the account to
+App, clear the credential fields, and close the panel. Failures display an error and release the
+busy state. The frontend registration-length check supports the form; the backend validates requests.
+
+### API authentication checks
+
+Paths below are under `/api/v1`. Authentication depends on each route's declared dependencies:
+
+| API calls | Session required | CSRF required |
+| --- | --- | --- |
+| `GET /trails`, `GET /trails/{trail_id}`, `GET /geocode`, `POST /trips/plan` | No | No |
+| `POST /auth/register`, `POST /auth/login` | No | No |
+| `GET /auth/me`, `GET /me/favorites` | Yes | No |
+| `POST /auth/logout` | Yes | Yes |
+| `POST` or `DELETE` on `/trails/{trail_id}/rating` or `/trails/{trail_id}/favorite` | Yes | Yes |
+
+FastAPI runs a function declared with `Depends(...)` before invoking the handler body and supplies
+its result as that argument. `user = Depends(get_current_user)` supplies the account; the CSRF
+dependency returns None after its check. An exception from either check prevents the handler body
+from running.
+
+`get_current_user` follows three explicit steps: require a session cookie, decode/validate the JWT,
+and find its user ID in the database. A missing/invalid/expired token or missing account produces
+401 `UNAUTHENTICATED`. `require_csrf` separately checks cookie/header presence and equality, raising
+403 `CSRF_FAILED` when that check fails. Rating and favorite handlers take `user.id` from this
+resolved account rather than a caller-supplied user ID.
+
+A curl request reaches the same handlers and dependencies. It can read the public catalog without
+logging in; protected endpoints still perform their session and CSRF checks. Public endpoints still
+validate queries and bodies, such as search-text length, coordinate ranges, and accepted travel modes.
+
+The direct-API auth tests cover an invalid signature and an expired token for an existing account,
+plus a correctly signed token for a nonexistent account. All return 401. Existing tests also cover
+missing sessions, missing/mismatched CSRF values, and successful authenticated requests.
+
 ### Browser authentication boundaries
 
 The local frontend and API use different ports, so they have different origins. Credentialed fetches
@@ -193,6 +605,11 @@ database; the request's `get_db` dependency commits after successful handling or
 exception. Tests override that dependency with a session they roll back afterward. This isolation
 depends on tests not committing their own changes.
 
+The SQLAlchemy `Session` in [get_db](backend/app/db/session.py) is the request's database workspace;
+the browser's login session is the signed cookie. Public requests can use a database session too.
+Opening one does not authenticate a user. The generator's `yield` lets the handler use it; afterward
+the dependency commits on success, rolls back on exceptions, and closes it in `finally`.
+
 ### Why the auth test client uses an https:// base URL
 
 `TestClient`'s default `http://testserver` host means httpx's cookie jar never resends a `Secure`
@@ -214,6 +631,125 @@ A small, curated, DB-seeded catalog, not a live external search (ADR-021) -- `li
 is a plain case-insensitive substring match on the name, which is enough at this scale. Average
 rating is computed on read (`AVG`/`COUNT` via SQL) rather than denormalized onto `Trail`; see
 `models.py`'s `TrailRating` docstring for why.
+
+### Follow a rating from click to database
+
+Requirements: FR-64 (save or replace a personal rating), FR-65 (show the average and count).
+Start with a signed-in user clicking the fourth star under **Your rating**.
+
+```mermaid
+sequenceDiagram
+    participant Stars as StarRating
+    participant Catalog as TrailCatalog
+    participant Client as api/trails.ts
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    Stars->>Catalog: onRate(4)
+    Catalog->>Client: rateTrail(trail.id, 4, csrfToken)
+    Client->>API: POST /api/v1/trails/{id}/rating with {"stars": 4}
+    API->>DB: Insert or update this user's rating, then flush
+    API->>DB: Read AVG(stars) and COUNT(stars) for this trail
+    DB-->>API: Average and count
+    API-->>Client: Updated trail as JSON
+    Client-->>Catalog: Updated trail object
+    Catalog->>Catalog: Update trail list and personal-rating state
+    Catalog->>Stars: Render again with updated values
+```
+
+Read these steps in order in the implementation:
+
+1. [StarRating.tsx](frontend/src/components/StarRating.tsx): the fourth button calls
+   `onRate(starNumber)`, passing the number `4`. This component displays stars and reports clicks;
+   it does not contact the server.
+2. [TrailCatalog.tsx](frontend/src/components/TrailCatalog.tsx):
+   `onRate={(stars) => handleRate(trail, stars)}` connects the generic star widget to a particular
+   trail. `handleRate` reads the CSRF cookie, clears the previous error, and calls `rateTrail`.
+   With no readable CSRF cookie, it returns without sending a request or displaying an error.
+3. [api/trails.ts](frontend/src/api/trails.ts): `rateTrail` uses `fetch` to send the HTTP request.
+   The URL identifies the trail, the JSON body carries `{"stars": 4}`, and
+   `credentials: "include"` lets the browser send cookies. The `X-CSRF-Token` header repeats the
+   readable CSRF cookie value. The browser sends the HttpOnly session cookie without JavaScript
+   reading its contents.
+4. [main.py](backend/app/main.py) registers the trails router under `/api/v1`.
+   [deps.py](backend/app/api/deps.py) resolves the account from the session cookie and checks the
+   CSRF cookie/header match. [trails.py](backend/app/api/trails.py)'s `RateTrailRequest` validates
+   the stars against the 1–5 range. Hiding rating buttons when signed out is a UI choice;
+   these server checks protect the endpoint even if someone sends a request directly.
+5. [trails.py](backend/app/api/trails.py)'s `rate_trail` looks up the rating by **both** trail ID
+   and user ID. An existing row gets new stars; otherwise it adds a row. The
+   [TrailRating model](backend/app/db/models.py) maps to `trail_ratings`; those two IDs together
+   form its primary key, allowing one row per user/trail pair. Simultaneous requests can still
+   collide; see ADR-022 in [decisions](docs/decisions.md).
+6. `db.flush()` sends the pending write to PostgreSQL within the transaction. It makes the new
+   stars visible to the aggregate query in the same transaction. It does **not** commit.
+   [session.py](backend/app/db/session.py)'s `get_db` commits on success and rolls back on an
+   exception.
+7. `_to_trail_out` calculates the average and count, and returns a `TrailOut`. FastAPI serializes
+   the response as JSON. The client parses that JSON and resolves the awaited `rateTrail` call.
+   HTTP failures become `TrailsError`; network and JSON failures also reach the handler's catch.
+8. `handleRate` replaces the matching trail in React state with the server's returned trail,
+   then records the chosen `4` in `ownRatingsByTrailId`. React renders again: public stars use
+   `trail.average_rating`, personal stars use `ownRatingsByTrailId[trail.id]`. If the account
+   changed while waiting, the handler ignores the response. That guard affects the browser
+   display; it does not undo a rating already saved by the server.
+
+Three React ideas appear in this small path:
+
+- **Props** are inputs passed from parent to child. `value` tells `StarRating` what to display;
+  `onRate` gives it a callback to report a choice to its parent.
+- **State** is data React remembers between renders. Setting state requests another render.
+  `setTrails((currentTrails) => ...)` receives the latest list, and `.map` builds a replacement
+  list. Returning `updatedTrail` only for the matching ID keeps the other trails unchanged.
+- **A ref** holds a value between renders without its own updates requesting a render.
+  The handler's `currentUser` belongs to the render that created it; `currentUserRef.current`
+  lets the handler check the latest account after waiting for the request.
+
+The personal-rating update uses `{ ...currentRatings, [trail.id]: stars }`: copy the previous
+entries, then assign this trail's ID to the chosen stars. `Record<string, number>` describes
+this ID-to-stars lookup to TypeScript; it does not create a database table or validate API JSON.
+
+For example, if two users rated a trail 2 and 4, its average is 3 and its count is 2. If the
+first user changes their rating to 5, the rows hold 5 and 4: average 4.5, count still 2.
+The database stores each person's stars; it does not store a separate average. The frontend
+displays the returned average and rounds it to draw filled stars, while showing its numeric value
+to one decimal place. A trail with no ratings has a null average and count 0.
+
+The personal rating persists in PostgreSQL, but the current API response does not include it as
+a separate field. The frontend's **Your rating** feedback is local, so it clears on reload or an
+account change. The public average still includes the saved rating.
+
+Existing tests provide two separate checkpoints, rather than one browser-to-database test:
+
+- [TrailCatalog.test.tsx](frontend/src/components/TrailCatalog.test.tsx) uses real star buttons
+  with mocked API functions to check personal feedback and ignoring a delayed account-A response
+  after switching to account B.
+- [test_trails_api.py](backend/tests/test_trails_api.py) calls FastAPI with a real test database
+  transaction to check saving, re-rating without increasing the count, session/CSRF requirements,
+  rejected star values, and missing trails. Its fixture rolls back instead of using the normal
+  `get_db` commit.
+
+For interview practice, explain the click-to-save path, then answer: where does the user ID come
+from, why does re-rating leave the count unchanged, what does `flush` do, and why can **Your rating**
+be blank after a reload while the public average remains?
+
+### Interview study order
+
+The readability drafts are ready for review. Work through the code together one feature at a time,
+file by file and function by function within that path. Pat's review and understanding are still
+pending; new features wait until the existing paths are understood.
+
+1. Ratings: callbacks, props, state, HTTP, validation, database writes, and responses (FR-64/65).
+2. Trip submission and results: `App.tsx` → `planTrip.ts` → `trips.py` → `trip_planner.py` →
+   `TripResults.tsx`; start with one hike, then add driving and the optional second hike.
+3. Place search and map picking: effects, delayed requests, coordinates, and Leaflet (FR-1/2).
+4. Accounts and favorites: session restoration, login/logout, CSRF, and account changes (FR-38/66/67).
+5. Planning internals: route providers, driving/hiking time calculations, checkpoints, weather
+   windows, severity, and forecast caching.
+6. Supporting code: configuration, Docker, migrations, and the tests for each path.
+
+For each path, identify its inputs, the function called at each boundary, where the lasting data
+lives, the returned result, and the failure behavior. Then practice tracing it from an unexpected
+starting point, such as a database field or a displayed value.
 
 ### Why the composite-PK favorite/rating lookup is trustworthy
 
@@ -258,6 +794,30 @@ account dependencies have not changed. Mutation handlers clear their busy indica
 even if they ignored the response after an account switch. Account checks and their regression
 history are described under [frontend request races](#frontend-request-races).
 
+## Frontend API errors
+
+Implementation: [readApiError.ts](frontend/src/api/readApiError.ts), used by
+[auth.ts](frontend/src/api/auth.ts), [trails.ts](frontend/src/api/trails.ts), and
+[planTrip.ts](frontend/src/api/planTrip.ts). Contract checks:
+[errors.test.ts](frontend/src/api/errors.test.ts).
+
+Each client sends its own request and checks `response.ok`. For an unsuccessful response,
+`readApiError` consumes the body once and returns the code/message under `detail.error`. Validation
+responses have a different body shape, and an upstream server may return plain text or HTML;
+those cases use `UNKNOWN_ERROR` and `Request failed (status)` instead.
+
+The helper returns data rather than throwing an error. Auth and trails keep small `errorFrom`
+functions that construct `AuthError` and `TrailsError`; planning constructs `PlanTripError` in its
+failure branch. Components can still use `instanceof` to recognize the error class and display its
+fields. The ten client-level checks run the actual request functions with mocked fetch responses;
+they passed both before and after consolidating the parsing.
+
+A network failure rejects `fetch` before a response exists, so it never enters this helper.
+Parsing a successful response's JSON also remains in the client, and failures propagate to its
+caller. `/auth/me` handles 401 specially by returning null for a signed-out user. Geocoding keeps
+its existing `geocode search failed (status)` message. URLs, methods, payloads, credentials, and
+CSRF headers are still visible at each request's call site.
+
 ## Frontend request races
 
 Implementation: [App.tsx](frontend/src/App.tsx), [PlaceSearch.tsx](frontend/src/components/PlaceSearch.tsx),
@@ -288,8 +848,8 @@ cleanup hook to flip the flag in.
 inputs this whole submission was for," which can change from several different places (a catalog
 pick, a map click, an input's `onBlur`, or a settings control's `onChange`), not just a re-run of the
 same effect. A single closure-scoped `cancelled` flag doesn't fit that shape. Instead,
-`requestGenerationRef` is a ref holding a counter; anything that invalidates in-flight work calls
-`invalidateInFlightRequest()` to bump it. `handleSubmit` captures its own generation number at the
+`latestSubmissionIdRef` is a ref holding a counter; anything that invalidates in-flight work calls
+`invalidateInFlightRequest()` to bump it. `handleSubmit` captures its own `submissionId` at the
 start and checks it's still current after each `await`, in both the success and catch paths, before
 touching state. This was built incrementally and had real gaps caught along the way -- see
 [the investigation](NOTES.md#frontend-stale-plan-response) for the missing call sites (mode, pace,
@@ -305,7 +865,7 @@ invalidating a pending response are related but distinct operations.
 The submit button stays disabled until the request sequence finishes. Input changes invalidate its
 responses but do not cancel the network calls. `invalidateInFlightRequest()` clears loading itself,
 so an input change never leaves the button disabled. A request's `finally` clears loading only if its
-generation is still current; otherwise an abandoned hike request finishing late would release the
+submission ID is still current; otherwise an abandoned hike request finishing late would release the
 loading indicator of a newer plan that is still running. `App.test.tsx` reproduces that overlap.
 
 `App.test.tsx` stubs the auth, catalog, and map components to isolate this counter. PlaceSearch stays
@@ -339,6 +899,47 @@ purpose, not by accident:
 Implementation: [App.tsx](frontend/src/App.tsx). Request regression tests:
 [App.test.tsx](frontend/src/App.test.tsx). These tests cover submission state, not every display helper
 or real map interaction described below.
+
+### Trip form actions
+
+`App.tsx` starts with form values, screen/map state, results, and the current request's counter.
+The parsed map coordinates and session-restoration effect follow those declarations. The rest
+contains helpers and named actions, followed by the JSX that describes the screen.
+
+The form's multi-step actions have names so their behavior can be read separately from its markup:
+
+| User action | Handler | Result handling |
+|---|---|---|
+| Change driving/hiking mode | `handleModeChange` | Clear both plans. |
+| Change departure time | `handleDepartureChange` | Clear both plans because arrival times change. |
+| Change hiking pace | `handlePaceChange` | Clear the standalone hike or the additional hike, depending on mode. |
+| Change out-and-back | `handleOutAndBackChange` | Clear the hike affected by the option. |
+| Enable/disable the additional hike | `handleIncludeHikeChange` | Clear only the additional hike's displayed result. |
+| Select the additional hike's destination from search | `handleHikePlaceSelect` | Fill coordinates, clear its result, and request a map fit. |
+| Open Browse trails | `handleBrowseTrails` | Turn off map picking and show the catalog. |
+
+For example, follow changing Mode: the select's `onChange` reads `event.target.value` and passes
+it to `handleModeChange`. That function updates `mode` and calls `clearStaleResult`. The helper
+makes pending responses obsolete and clears both displayed plans. React then renders with the new
+selection and no previous plan. This action does not call the backend; `handleSubmit` sends the
+request when the user submits Plan trip.
+
+The `as Mode` in the select callback tells TypeScript how to treat the string value. It does not
+validate data at runtime; the server's request schema still validates incoming API requests.
+Checkbox callbacks pass `event.target.checked`, which is a boolean, rather than a text value.
+`onClick={handleBrowseTrails}` gives React a function to call later when the button is clicked.
+
+The shared [CoordinateInputs](frontend/src/components/CoordinateInputs.tsx) component displays the
+Lat/Lon inputs for Origin, Destination, and Hike Destination. App supplies the text values and
+change callbacks; the component reports edits without keeping its own state or parsing coordinates.
+Each use also receives App's existing focus/blur handlers, so results still clear only after a
+changed coordinate field loses focus. Search and map-pick controls stay in App's location fieldsets.
+The component returns a fragment (`<>...</>`), which groups the two labels without adding a DOM
+element or changing the layout.
+
+The named actions retain the same request
+invalidation rules, including invalidating the whole pending submission when a hiking option changes;
+see [the shared generation counter](#a-multi-step-submission-a-shared-generation-counter).
 
 ### Default demo route
 
@@ -391,6 +992,10 @@ view adds distances, durations, and unknown-checkpoint counts, and takes the hig
 If both severities are unknown, the combined severity stays unknown. A failed hike request leaves
 the completed driving result visible. Out-and-back applies to hiking only; no drive-home leg is added.
 
+`TripResults` chooses `selectedResult` and `legHeading` on each render. With one plan, the heading
+is Summary. With a drive and additional hike, it shows Hike for the selected hike or Drive to
+Trailhead for the primary leg. These are calculated display values, not additional React state.
+
 An earlier display omitted `partial_data` and `data_quality` even though the API supplied them.
 `DataQualityNote` now shows `*` for partial data, otherwise `~` for interpolated data. Partial data
 takes precedence if both apply. Unavailable weather uses the severity's Unknown label instead of a
@@ -411,6 +1016,10 @@ Implementation: [PlaceSearch.tsx](frontend/src/components/PlaceSearch.tsx),
 
 Search results and interactive star ratings are real `<button>` elements, not a `<span onClick>` or
 `<li onMouseDown>` -- only a real button is keyboard-focusable and Enter/Space-activatable for free.
+
+PlaceSearch's `handleQueryChange` records typing and opens suggestions. Its `handlePlaceSelect`
+reports a choice to the parent, updates the input label, and closes suggestions. The existing effect
+still owns the 300 ms search delay and ignores outdated responses.
 
 The first attempt at this fix kept `onMouseDown` as the selection handler on the new button, which
 looked focusable but was functionally dead on Enter: a keyboard-triggered activation fires `click`
@@ -450,11 +1059,22 @@ from the average, so a missing point can receive an estimate from its neighbors.
 no known elevations stays `None`. Routes with fewer than five points skip smoothing, since averaging
 most of a short route together can erase its climb.
 
+For example, elevations `[0, None, 10, None, 20]` meters smooth to `[5, 5, 10, 15, 15]`.
+The first point averages the known values in `[0, None, 10]`; the last uses `[10, None, 20]`.
+Zero is included as an actual elevation. The helper names each neighborhood's slice boundaries
+and builds a new list, leaving the original elevations unchanged.
+
 Slope is elevation change in meters divided by horizontal path distance in meters. Tobler's formula
 is `6 * exp(-3.5 * abs(slope + 0.05))` km/h, multiplied by the pace factor. The formula's peak is at a
 gentle downhill grade of -0.05. This implementation clamps grade to ±1 and floors speed at 0.5 km/h.
 If a measurement window has a missing endpoint elevation after smoothing, or zero path distance, it
 uses a flat slope.
+
+The two windows have different units: `_SMOOTHING_WINDOW` counts five route points, while
+`_MIN_SEGMENT_M` groups consecutive segments until their walked distance reaches five meters or
+the route ends. `window_distance_m` and `elevation_change_m` name the denominator and numerator
+of the slope calculation. Each segment's duration is converted from hours to seconds before being
+added to its cumulative time.
 
 ### Comparison with ORS hiking durations (2026-09-28)
 
@@ -539,15 +1159,22 @@ segments according to horizontal length. For example, a 300-second step with seg
 200 m assigns them 100 seconds and 200 seconds. `test_fr9_distributes_step_duration_proportionally_by_length`
 checks this ratio, and the recorded-route test checks the final time against the provider's total.
 
+The returned list holds elapsed times at route points, so that example produces `[0, 100, 300]`
+seconds. In the source loop, `segment_duration_s` is added to `elapsed_seconds`, then stored at
+`segment_end_index`. The segment-length loop names the two neighboring route points before
+measuring their horizontal separation.
+
 The lengths come from the geometry, rather than the step's reported `distance_m`. Both driving and
 hiking use `geo.haversine_km` to measure surface distance between longitude/latitude coordinates, in
 degrees, on a sphere with radius 6371 km. `cumulative_distances_m` adds those distances along the path
 and converts to meters. These distances ignore elevation and are available at every route point.
 
 If a step contains segments but their total length is zero, its first segment receives the whole
-duration. This avoids dividing by zero while preserving elapsed time; the zero-length regression
-uses two coincident points and a five-second duration. A step whose start and end indices are the
-same contains no segments, so the current loop assigns it no time.
+duration. This avoids dividing by zero while preserving elapsed time. The zero-length regressions
+cover both two and three coincident points; with three points and a five-second step, the result
+is `[0, 5, 5]`. The explicit branches assign a fraction of 1.0 to the first segment and 0.0 to later
+segments when the whole step has zero distance. A step whose start and end indices are the same
+contains no segments, so the current loop assigns it no time.
 
 Both travel-time models return one cumulative time per point, which lets checkpoints fall within a
 provider step. Driving retains the provider's estimates of road travel time (ADR-002/003); hiking
@@ -570,6 +1197,10 @@ trip, `[0, 900, 901]` becomes `[0, 901]`. This rule also removes the starting ta
 than two minutes; that existing behavior is preserved. The loop's 500-target safety cap prevents
 unbounded iteration and is separate from the planner's trip limits.
 
+`final_gap_s` names the difference between the final two targets. The comparison stays strict:
+a gap of exactly 120 seconds is kept, so a 1020-second trip produces `[0, 900, 1020]`.
+The boundary regressions also cover 119- and 120-second trips, preserving the short-route rule.
+
 For a route with times `[0, 800, 1600, 2400]`, the 900-second checkpoint falls between the second and
 third points. Its fraction through that segment is `(900 - 800) / (1600 - 800) = 0.125`. That same
 fraction interpolates longitude, latitude, elevation, and cumulative distance. Its ETA is the
@@ -583,6 +1214,9 @@ defaults to zero rather than dividing by zero.
 
 `bisect_right` finds the position after all times equal to the target. Subtracting one picks the
 last point at or before it, then a bounds check keeps a following point available for interpolation.
+`segment_start_index` and `segment_end_index` identify those two points. Their elapsed times give
+`segment_duration_s`, and `elapsed_in_segment_s / segment_duration_s` gives the progress fraction.
+The explicit zero-duration branch uses progress zero and keeps the segment's start values.
 The recorded Montrose-route regression checks the combined hiking-time and checkpoint calculations:
 its rounded checkpoint minutes are `[0, 15, 30, 37]`.
 
@@ -601,6 +1235,12 @@ For an out-and-back hike, the reversed geometry is appended before measuring dis
 Skipping the first reversed point avoids duplicating the turnaround. Recalculating over the whole
 path lets Tobler account for slopes changing direction on the return. The returned geometry is the
 same path used for checkpoints, so the map can draw the full route between them.
+
+In the code, `return_geometry` names the reversed path before it is appended. An outbound path
+`[A, B, C]` reverses to `[C, B, A]`; skipping its first point produces `[A, B, C, B, A]`.
+`cumulative_times_s` records elapsed seconds at each route point, rather than a separate duration
+for each segment. For example, `[0, 30, 75]` means the third point is reached 75 seconds after
+departure; the final entry supplies the total duration.
 
 Hiking's 50 km limit is checked after adding any return leg and before calculating travel time.
 Driving's 12-hour limit is checked after distributing step durations. Both checks happen before
@@ -622,3 +1262,15 @@ caller owns the commit or rollback. A handled weather-provider failure leaves af
 unknown. Routing failures propagate because no usable route is available. The trip summary selects
 the highest known severity and retains the first checkpoint on a tie, counting unknown checkpoints
 separately. If all severities are unknown, both worst-severity fields remain `None`.
+
+Within the checkpoint loop, `checkpoint_coordinate` selects the raw `checkpoint_forecast` from
+`forecasts_by_coordinate`. `window.evaluate` turns that forecast and the checkpoint ETA into
+`weather_result`. Its `checkpoint_severity` is then compared with the trip's worst known severity.
+These intermediate names expose the steps without adding another layer or changing the calculation.
+
+At the API boundary, [trips.py](backend/app/api/trips.py)'s `_to_response` builds named response
+parts: the summary, 2D longitude-first route, each checkpoint's weather, and its surrounding
+checkpoint details. The final `PlanResponse` combines those models; FastAPI serializes them to
+JSON. Distances remain meters and durations remain seconds. Weather values of None become JSON
+null, while real zeros remain numeric zeros. The clear-weather and outage cases in
+[test_trips_api.py](backend/tests/test_trips_api.py) check that distinction.

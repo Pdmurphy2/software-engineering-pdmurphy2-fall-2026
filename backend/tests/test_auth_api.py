@@ -1,7 +1,13 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.core.config import settings
+from app.core.security import create_session_token
 from app.db.models import User
 from app.db.session import get_db
 from app.main import app
@@ -136,6 +142,39 @@ def test_auth_me_returns_the_current_user_when_logged_in(client):
 
 def test_auth_me_is_unauthenticated_with_no_session(client):
     response = client.get("/api/v1/auth/me")
+
+    assert response.status_code == 401
+    assert response.json()["detail"]["error"]["code"] == "UNAUTHENTICATED"
+
+
+@pytest.mark.parametrize("session_problem", ["invalid_signature", "expired"])
+def test_fr38_auth_me_rejects_invalid_or_expired_sessions(client, session_problem):
+    # Use an existing account so rejection must come from token validation.
+    registration = _register(client)
+    assert registration.status_code == 201
+    payload = {
+        "sub": registration.json()["id"],
+        "exp": datetime.now(UTC) + timedelta(hours=1),
+    }
+    signing_secret = settings.jwt_secret
+    if session_problem == "expired":
+        payload["exp"] = datetime.now(UTC) - timedelta(minutes=1)
+    else:
+        signing_secret += "-incorrect-test-key"
+    session_token = jwt.encode(payload, signing_secret, algorithm="HS256")
+
+    response = client.get("/api/v1/auth/me", headers={"Cookie": f"session={session_token}"})
+
+    assert response.status_code == 401
+    assert response.json()["detail"]["error"]["code"] == "UNAUTHENTICATED"
+
+
+def test_fr38_auth_me_rejects_a_signed_token_for_a_nonexistent_account(client, db_session):
+    unknown_user_id = uuid.uuid4()
+    assert db_session.get(User, unknown_user_id) is None
+    session_token = create_session_token(unknown_user_id)
+
+    response = client.get("/api/v1/auth/me", headers={"Cookie": f"session={session_token}"})
 
     assert response.status_code == 401
     assert response.json()["detail"]["error"]["code"] == "UNAUTHENTICATED"

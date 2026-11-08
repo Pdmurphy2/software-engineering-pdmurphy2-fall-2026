@@ -40,7 +40,8 @@ def cumulative_times(geometry: list[tuple[float, float, float | None]], pace: st
 
     # Select the pace adjustment and smooth elevation before measuring slopes.
     pace_factor = _PACE_FACTORS[pace]
-    smoothed_elevations = _smooth_elevations([point[2] for point in geometry])  # elevation
+    elevations_m = [point[2] for point in geometry]
+    smoothed_elevations_m = _smooth_elevations(elevations_m)
 
     # Each segment is identified by its ending point; the first ends at index 1.
     cumulative_seconds = [0.0]
@@ -48,8 +49,9 @@ def cumulative_times(geometry: list[tuple[float, float, float | None]], pace: st
     while segment_end_index < len(geometry):
         # Group segments until the walked distance reaches 5 m or the route ends.
         # Sum their lengths so a bend cannot make the slope look artificially steep.
+        window_start_index = segment_end_index - 1
         window_end_index = segment_end_index
-        previous_lon, previous_lat, _ = geometry[segment_end_index - 1]
+        previous_lon, previous_lat, _ = geometry[window_start_index]
         window_distance_km = 0.0
         segment_lengths_km: list[float] = []
         while True:
@@ -57,20 +59,21 @@ def cumulative_times(geometry: list[tuple[float, float, float | None]], pace: st
             segment_distance_km = haversine_km(previous_lon, previous_lat, current_lon, current_lat)
             window_distance_km += segment_distance_km
             segment_lengths_km.append(segment_distance_km)
-            if window_distance_km * 1000 >= _MIN_SEGMENT_M or window_end_index == len(geometry) - 1:
+            window_distance_m = window_distance_km * 1000
+            if window_distance_m >= _MIN_SEGMENT_M or window_end_index == len(geometry) - 1:
                 break
             previous_lon, previous_lat = current_lon, current_lat
             window_end_index += 1
 
         # Measure grade across the window, using meters for both rise and run.
-        start_elevation_m, end_elevation_m = (
-            smoothed_elevations[segment_end_index - 1],
-            smoothed_elevations[window_end_index],
-        )
-        if start_elevation_m is None or end_elevation_m is None or window_distance_km == 0:
+        start_elevation_m = smoothed_elevations_m[window_start_index]
+        end_elevation_m = smoothed_elevations_m[window_end_index]
+        missing_endpoint_elevation = start_elevation_m is None or end_elevation_m is None
+        if missing_endpoint_elevation or window_distance_m == 0:
             slope = 0.0  # Missing endpoint elevation or zero distance: treat as flat (US-11).
         else:
-            slope = (end_elevation_m - start_elevation_m) / (window_distance_km * 1000)
+            elevation_change_m = end_elevation_m - start_elevation_m
+            slope = elevation_change_m / window_distance_m
             slope = max(-_SLOPE_CLAMP, min(_SLOPE_CLAMP, slope))
 
         # Convert grade to speed, adjusted for pace and bounded by the speed floor.
@@ -82,7 +85,8 @@ def cumulative_times(geometry: list[tuple[float, float, float | None]], pace: st
         # Checkpoint interpolation depends on this alignment with the geometry.
         for segment_distance_km in segment_lengths_km:
             segment_duration_hours = segment_distance_km / speed_kmh
-            cumulative_seconds.append(cumulative_seconds[-1] + segment_duration_hours * 3600)
+            segment_duration_s = segment_duration_hours * 3600
+            cumulative_seconds.append(cumulative_seconds[-1] + segment_duration_s)
 
         segment_end_index = window_end_index + 1
 
@@ -102,17 +106,28 @@ def _smooth_elevations(elevations: list[float | None]) -> list[float | None]:
         without averaging to preserve elevation changes on short routes.
     """
     # Avoid averaging most of a short route together and erasing its climb.
-    if len(elevations) < _SMOOTHING_WINDOW:
+    point_count = len(elevations)
+    if point_count < _SMOOTHING_WINDOW:
         return list(elevations)
 
     # Average each point's known neighbors; missing values do not count as zero.
     half_window_size = _SMOOTHING_WINDOW // 2
     smoothed_elevations = []
-    for point_index in range(len(elevations)):
-        known_elevations = [
-            elevation
-            for elevation in elevations[max(0, point_index - half_window_size) : point_index + half_window_size + 1]
-            if elevation is not None
-        ]
-        smoothed_elevations.append(sum(known_elevations) / len(known_elevations) if known_elevations else None)
+    for point_index in range(point_count):
+        # Clip the centered neighborhood to the route; the slice's end index is exclusive.
+        neighborhood_start_index = max(0, point_index - half_window_size)
+        neighborhood_end_index = min(point_count, point_index + half_window_size + 1)
+        neighborhood_elevations = elevations[neighborhood_start_index:neighborhood_end_index]
+
+        # Keep actual elevations, including zero; None means the value is missing.
+        known_elevations = []
+        for elevation_m in neighborhood_elevations:
+            if elevation_m is not None:
+                known_elevations.append(elevation_m)
+
+        if known_elevations:
+            average_elevation_m = sum(known_elevations) / len(known_elevations)
+            smoothed_elevations.append(average_elevation_m)
+        else:
+            smoothed_elevations.append(None)
     return smoothed_elevations

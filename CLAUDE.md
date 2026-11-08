@@ -29,6 +29,12 @@ departure limit and NFR-11 rate limiting are also not enforced; the requirements
 these gaps. Concurrent duplicate requests can collide in the database; that is a documented,
 accepted gap (ADR-022). The current build uses plain PostgreSQL, not PostGIS.
 
+The readability drafts are ready for Pat's review and guided walkthrough. Use the
+[event walkthrough](CODE_NOTES.md#event-walkthrough) to trace every implemented user action, then start with
+[a rating from click to database](CODE_NOTES.md#follow-a-rating-from-click-to-database) and follow
+the remaining [interview study order](CODE_NOTES.md#interview-study-order).
+Initial session-lookup failures display a message while public trip planning remains available.
+
 ## Run and test
 
 From the repository root, copy [.env.example](.env.example) to `.env` and set `ORS_API_KEY`.
@@ -55,6 +61,10 @@ npm run build
 
 Use `python -m alembic` and `python -m pytest` inside the API container: this makes `app` imports
 available to Alembic and the tests. [Makefile](Makefile) provides shortcuts (`make help`).
+Database-backed tests roll back their own writes but still see existing rows. The catalog tests
+expect no saved ratings, so use a separate migrated PostgreSQL test database via `DATABASE_URL`
+when the development database contains application data. See the 2026-10-29 backend-readability
+entry in [NOTES.md](NOTES.md#2026-10-29--start-the-backend-readability-pass-with-trip-planning).
 The [manual API example](#try-the-api-manually) uses a fresh forecast date.
 
 ## Build history
@@ -77,8 +87,8 @@ same pass as updating Current build above.
   thing that wanted it, NWS alert-area matching, is cut). Runs in Docker.
 - Frontend: React 19 + TypeScript (Vite 8), plain `fetch` (`src/api/planTrip.ts`), Leaflet +
   OpenStreetMap raster tiles (no signup, no paid tile provider — confirmed with Pat, differs from the
-  original MapLibre choice in `docs/design.md` §9). `App.tsx` shows the planning map, and
-  `TripResults.tsx` shows the results map. Runs
+  original MapLibre choice in `docs/design.md` §9). `App.tsx` shows the planning map and owns the form
+  values; `CoordinateInputs.tsx` shares the repeated Lat/Lon fields. `TripResults.tsx` shows the results map. Runs
   locally via `npm run dev`, not in Docker, for fast reload. This machine had no `node`/`npm` at all;
   a portable Node install (no sudo) is at `~/.local/node`, symlinked into `~/.local/bin` — see
   NOTES.md if that ever needs redoing on a fresh machine.
@@ -87,7 +97,7 @@ same pass as updating Current build above.
 - Frontend testing (chunk 14i): Vitest + React Testing Library + jsdom, added after four rounds of an
   external audit finding the same bug class (unguarded async requests/effects) that had zero automated
   coverage. It started as regression tests for those races and now also covers the account
-  disclosure, results view, and catalog state — still not a test-everything pass. jsdom has no real
+  disclosure, results view, catalog state, and API-client error responses — still not a test-everything pass. jsdom has no real
   layout engine and can't meaningfully render Leaflet, so
   `MapView` is stubbed out in tests that don't need Leaflet; its camera requests and checkpoint
   marker events have focused mocked-Leaflet tests. Visual/CSS correctness and real map interaction

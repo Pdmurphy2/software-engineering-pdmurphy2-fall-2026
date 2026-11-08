@@ -79,22 +79,37 @@ def rate_trail(
 ) -> TrailOut:
     """Rate a trail 1-5 stars, replacing the caller's existing rating if any (FR-64).
 
+    Session and CSRF dependencies check the caller before this function runs.
+    get_db owns the transaction; this function flushes the write but does not commit it.
+
+    Args:
+        trail_id: Catalog trail UUID from the URL.
+        request: Validated star value, from 1 through 5.
+        user: Account resolved from the session cookie, not supplied in the JSON body.
+        _csrf: Unused result of the required cookie/header CSRF check.
+        db: Request's database session for the rating write and aggregate read.
+
+    Returns:
+        Trail details with the updated average and count across all users' ratings.
+        The caller's personal rating is not a separate response field.
+
     Raises:
         HTTPException: 404 if no trail has that id.
     """
     trail = _get_trail_or_404(trail_id, db)
 
     # Update this user's existing rating or add their first one.
-    existing = db.get(TrailRating, {"trail_id": trail_id, "user_id": user.id})
-    if existing is not None:
-        existing.stars = request.stars  # Re-rating replaces, never duplicates (FR-64).
+    existing_rating = db.get(TrailRating, {"trail_id": trail_id, "user_id": user.id})
+    if existing_rating is not None:
+        existing_rating.stars = request.stars  # Re-rating replaces, never duplicates (FR-64).
     else:
         db.add(
             TrailRating(
                 trail_id=trail_id, user_id=user.id, stars=request.stars, created_at=datetime.now(timezone.utc)
             )
         )
-    # Make the write visible to the aggregate query with autoflush disabled.
+    # Send the pending write to PostgreSQL so the next query includes the new stars.
+    # autoflush=False means a read will not do this automatically; commit happens in get_db.
     db.flush()
     return _to_trail_out(trail, db)
 
@@ -176,9 +191,13 @@ def _get_trail_or_404(trail_id: uuid.UUID, db: Session) -> Trail:
 
 def _to_trail_out(trail: Trail, db: Session) -> TrailOut:
     """Build a trail response with its current rating average and count; unrated averages are None."""
-    average_stars, rating_count = db.execute(
-        select(func.avg(TrailRating.stars), func.count(TrailRating.stars)).where(TrailRating.trail_id == trail.id)
-    ).one()
+    # Calculate the average and count for this trail, across all users who rated it.
+    rating_query = select(func.avg(TrailRating.stars), func.count(TrailRating.stars)).where(
+        TrailRating.trail_id == trail.id
+    )
+    average_stars, rating_count = db.execute(rating_query).one()
+
+    # Return catalog data and the calculated ratings in the shape expected by the frontend.
     return TrailOut(
         id=trail.id,
         name=trail.name,

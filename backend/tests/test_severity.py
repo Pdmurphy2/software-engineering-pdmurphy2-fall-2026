@@ -1,3 +1,5 @@
+import pytest
+
 from app.weather import severity
 
 
@@ -62,3 +64,21 @@ def test_mild_temperature_does_not_trigger_any_band():
 def test_missing_optional_variables_do_not_prevent_scoring():
     # only weather_code present -- should score off that alone, not crash
     assert severity.score(_slot(weather_code=65), mode="driving") == 3
+
+
+@pytest.mark.parametrize(
+    ("mode", "visibility_m", "expected_severity"),
+    [
+        # Driving cutoffs: below 1 mile (1609.34 m) and below 1/4 mile (402.335 m).
+        ("driving", 1609.34, 0),
+        ("driving", 1609.0, 2),
+        ("driving", 402.335, 2),
+        ("driving", 402.0, 3),
+        # Hiking cutoff: below 1/10 mile (160.934 m); zero is a real measurement.
+        ("hiking", 160.934, 0),
+        ("hiking", 160.0, 3),
+        ("hiking", 0.0, 3),
+    ],
+)
+def test_visibility_only_escalates_below_each_modes_cutoffs(mode, visibility_m, expected_severity):
+    assert severity.score(_slot(visibility_m=visibility_m), mode=mode) == expected_severity

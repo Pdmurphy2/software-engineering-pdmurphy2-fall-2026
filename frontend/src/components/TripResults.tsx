@@ -34,8 +34,16 @@ export function TripResults({ primary, hike, hikeDestination, planningHike = fal
   const [activeLeg, setActiveLeg] = useState<"primary" | "hike">("primary");
   const [selectedCheckpointSeq, setSelectedCheckpointSeq] = useState<number | null>(null);
   const [showDetails, setShowDetails] = useState(false);
-  const selectedResult = activeLeg === "hike" && hike ? hike : primary;
-  const legHeading = hike ? (activeLeg === "primary" ? "Drive to Trailhead" : "Hike") : "Summary";
+
+  // Choose display values on each render: a standalone plan, the drive, or the additional hike.
+  let selectedResult = primary;
+  let legHeading = "Summary";
+  if (hike && activeLeg === "hike") {
+    selectedResult = hike;
+    legHeading = "Hike";
+  } else if (hike) {
+    legHeading = "Drive to Trailhead";
+  }
 
   /** Keep selection tied to the displayed leg when switching map and list. */
   function chooseLeg(leg: "primary" | "hike") {

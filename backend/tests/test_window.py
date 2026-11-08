@@ -168,6 +168,8 @@ def test_all_three_slots_unknown_returns_an_unknown_result():
     assert result.severity is None
     assert result.worst_slot_at is None
     assert result.partial_data is False
+    assert result.data_quality == "UNAVAILABLE"
+    assert result.forecast_fetched_at == forecast.fetched_at  # A fetched forecast retains its retrieval time.
 
 
 def test_tiebreak_by_precip_rate_when_severity_is_equal():
