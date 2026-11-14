@@ -2492,3 +2492,25 @@ Verification: all 35 frontend tests pass; TypeScript/production build and lint p
 the existing TrailCatalog set-state-in-effect warning. git diff --check passes. Backend source was
 unchanged in this chunk, so backend/database checks were not rerun. Browser/visual review and Pat's
 understanding of the drafts remain pending. Nothing was staged or committed.
+
+## 2026-11-08 — add study comments to App.tsx
+
+Pat requested short comments explaining meaningful blocks, with inline notes for unfamiliar syntax.
+Applied that style to App.tsx for the frontend walkthrough: import groups, default values, state and
+refs, account restoration/cleanup, input handling, request sequencing, and JSX sections. Explained
+Record, useState's value/setter pair, callback dependencies, currentTarget, conditional JSX, fragments,
+and local-time formatting where they appear. Kept substantial function JSDoc, requirement/ADR
+references, and links to the existing longer explanations. Future files can use the same style as
+the guided walkthrough reaches them.
+
+This pass changes comments only. Compared the file with a pre-edit snapshot using TypeScript
+transpilation with comments removed: the generated JavaScript is identical. The TypeScript/production
+build, lint, and git diff --check pass; lint retains the existing TrailCatalog warning. No new tests
+were needed for comment-only changes. Pat's review is pending. Nothing was staged or committed.
+
+During the walkthrough, Pat found the plain-language explanations especially helpful and requested
+them beside the code. Updated the comments for clearStaleResult and clearStaleHikeResult with that
+wording, preserving the coordinate-blur explanation. Pat clarified that the comments should contain
+the explanation directly, without a "Read it as" label or quotation marks. Use this style as the
+walkthrough continues. This follow-up changes comments only;
+git diff --check passes.

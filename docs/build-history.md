@@ -691,6 +691,12 @@ a repeat request was confirmed served from the database cache (see NOTES.md for 
   TrailCatalog lint warning remains. Backend code was unchanged in this chunk. Pat's code review,
   understanding, and browser/visual review remain pending. Nothing was staged or committed.
 
+- App study comments (2026-11-08): added brief block descriptions and inline syntax explanations
+  for the frontend walkthrough, preserving function JSDoc and existing requirement/ADR/reference
+  links. Comments are the only source change; TypeScript emits identical JavaScript with comments
+  removed. TypeScript/production build, lint, and git diff --check pass, with the existing catalog
+  lint warning. Pat's review is pending; nothing was staged or committed.
+
 Not built: the stretch items (NWS alerts/fallback, elevation profile, refresh — cut first if the week
 runs short, requirements.md §1.4a). Register/login/logout (FR-38) is now built (chunk 9a); saved
 trips, preferences, account deletion, notifications, admin panel, rate limiting (NFR-11), and a worker
