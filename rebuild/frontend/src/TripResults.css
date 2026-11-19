@@ -1,0 +1,347 @@
+/* Fit both results panels into the desktop screen with the data credits below */
+.results-page {
+    padding: 1rem 0;
+}
+.results-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+}
+.results-page-header h1 {
+    margin: 0;
+    font-size: 1.5rem;
+}
+.results-page .trip-results {
+    margin-top: 0;
+}
+.trip-results {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 0.75rem;
+    height: calc(100dvh - 2rem);
+}
+.route-summary {
+    margin-bottom: 0.75rem;
+}
+.route-totals {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1rem;
+    margin: 0;
+}
+.route-totals > div {
+    min-width: 0;
+}
+.route-totals dt {
+    margin-bottom: 0.25rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+.route-totals dd {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+.summary-weather dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.65rem;
+    font-size: 0.85rem;
+}
+.summary-warning {
+    margin: 0.5rem 0 0;
+    font-size: 0.85rem;
+}
+/* Match the Drive and Hike summary labels to their route-line colors */
+.trip-legs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1rem;
+    margin: 0.75rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.8rem;
+}
+.trip-leg {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+.trip-leg::before {
+    content: "";
+    width: 1rem;
+    height: 4px;
+    background: #1d4ed8;
+}
+.trip-leg.hiking::before {
+    background: #a21caf;
+}
+.checkpoint-leg {
+    margin: 0.35rem 0 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+.forecast-explainer {
+    max-width: 80ch;
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+.forecast-explainer summary {
+    cursor: pointer;
+}
+.forecast-explainer p {
+    max-width: 80ch;
+    margin: 0.5rem 0 0;
+}
+
+.results-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 480px);
+    min-height: 0;
+    align-items: stretch;
+    gap: 1rem;
+}
+.results-map {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+}
+.results-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+}
+.results-panel > h2 {
+    margin-bottom: 0.25rem;
+}
+.results-panel > .hint {
+    margin-bottom: 0.75rem;
+}
+/* Let checkpoints scroll inside their panel while the map stays visible */
+.checkpoint-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.checkpoint-card {
+    margin-bottom: 0.625rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel-background);
+    cursor: pointer;
+    scroll-margin-top: 1rem;
+    overflow-wrap: anywhere;
+}
+.checkpoint-card:last-child {
+    margin-bottom: 0;
+}
+.checkpoint-card:hover {
+    border-color: var(--accent);
+}
+/* Mark the selected card in orange to match its selected map marker */
+.checkpoint-card[data-selected="true"] {
+    border-color: #c2410c;
+    box-shadow: inset 3px 0 #c2410c;
+}
+.checkpoint-card[data-selected="true"] .checkpoint-number {
+    background: #c2410c;
+    color: white;
+}
+.checkpoint-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+}
+.checkpoint-card-header h3 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.9rem;
+}
+.checkpoint-number {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    background: var(--soft-background);
+}
+.checkpoint-select {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-weight: inherit;
+    text-align: left;
+}
+.checkpoint-select:hover:not(:disabled) {
+    color: var(--accent);
+}
+.checkpoint-distance {
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+.checkpoint-weather {
+    margin-top: 0.625rem;
+    font-size: 0.9rem;
+}
+.checkpoint-condition {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 0 0 0.35rem;
+}
+.forecast-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+    font-size: 0.85rem;
+}
+/* Keep missing-data notices visible even when forecast details are closed */
+.weather-warning {
+    margin: 0.5rem 0 0;
+    padding-left: 0.5rem;
+    border-left: 3px solid #a16207;
+    font-size: 0.85rem;
+}
+.checkpoint-details {
+    margin-top: 0.625rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+}
+.checkpoint-details > summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+.checkpoint-position {
+    margin-top: 0.75rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+.checkpoint-position p {
+    margin-bottom: 0.35rem;
+}
+.forecast-slots {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0.75rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+.forecast-reading {
+    padding: 0.625rem;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: var(--soft-background);
+    font-size: 0.85rem;
+}
+.forecast-reading p {
+    margin-bottom: 0.35rem;
+}
+.forecast-reading p:last-child {
+    margin-bottom: 0;
+}
+.selected-forecast {
+    border-color: var(--accent);
+}
+.selected-forecast-label {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-size: 0.75rem;
+}
+.data-sources {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: start;
+    gap: 0.5rem 1rem;
+    margin-top: 0;
+}
+.data-sources p {
+    margin-bottom: 0.25rem;
+}
+
+/* Give each weather rating a color while keeping its written label visible */
+.severity {
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    border-radius: 4px;
+    font-weight: 600;
+}
+.severity-0 {
+    background: #dcfce7;
+    color: #166534;
+}
+.severity-1 {
+    background: #dbeafe;
+    color: #1e40af;
+}
+.severity-2 {
+    background: #fef9c3;
+    color: #854d0e;
+}
+.severity-3 {
+    background: #fed7aa;
+    color: #9a3412;
+}
+.severity-4 {
+    background: #fecaca;
+    color: #991b1b;
+}
+.severity-unknown {
+    background: #e5e7eb;
+    color: #374151;
+}
+
+@media (min-width: 1400px) {
+    .route-totals {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+/* Stack results and use normal page scrolling on narrow or short screens */
+@media (max-width: 800px), (max-height: 480px) {
+    .trip-results {
+        height: auto;
+        display: block;
+    }
+    .results-layout {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+    .checkpoint-list {
+        overflow-y: visible;
+        scrollbar-gutter: auto;
+    }
+    .data-sources {
+        margin-top: 1rem;
+    }
+    .route-totals {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

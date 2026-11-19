@@ -10,6 +10,19 @@ guess later: this is a solo project, not a team, so "review" means Pat reading a
 committed, not a pull request; and there is no CI-enforced conformance checker or commit-signing
 registry here — the discipline is the conversation itself.
 
+## Current workspace and pace
+
+- `reference/` preserves the existing app, its specifications, explanations, and development journal.
+- `rebuild/` is the fresh implementation. Pat guides the order and pace, asks questions, and chooses
+  each next step. Do not scaffold or implement ahead of an agreed step.
+- Treat `rebuild/` as the new application's project root: new app paths and commands are relative
+  to that directory unless stated otherwise.
+- `.git/`, `.gitignore`, and this agreement stay at the repository root. Root `CLAUDE.md` describes
+  the workspace; root `NOTES.md` records the rebuild from the layout change onward.
+- Paths describing the existing app below, including `docs/` and `CODE_NOTES.md`, now live under
+  `reference/`. Preserved source comments and historical notes use that folder as their project root.
+  The existing feature list and one-week scope describe the reference build, not rebuild progress.
+
 ## Why this repo exists
 
 Pat needs to explain this code, unrehearsed, in a mock software engineering interview. Working code

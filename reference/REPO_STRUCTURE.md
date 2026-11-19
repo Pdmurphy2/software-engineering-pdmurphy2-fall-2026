@@ -1,5 +1,8 @@
 # Repository Structure
 
+This map describes the preserved app inside `reference/`. Paths below use that folder as the
+project root; shared working instructions and ignore rules remain one directory above it.
+
 A study map of the code that is **implemented now**. Read this when you want to answer “where does that happen?” or trace a request through the project. [CLAUDE.md](CLAUDE.md) is the current-status and run-command source of truth; [docs/design.md](docs/design.md) also describes features planned for a larger version that are not built here.
 
 ## The whole app in one pass
@@ -32,21 +35,21 @@ and failure behavior.
 | SQLAlchemy model and Alembic migration | A model represents a database table/row in running Python code; a migration creates or changes the actual PostgreSQL table. |
 | TypeScript interface | Describes expected frontend data while developing/type-checking; it does not validate server JSON at runtime. |
 
-## Repository root
+## Reference project root (`reference/`)
 
 | File | Purpose |
 |---|---|
 | [README.md](README.md) | Project introduction, running stack, and getting-started summary. |
 | [REPO_STRUCTURE.md](REPO_STRUCTURE.md) | This file: a map of the implemented code and where to read next. |
 | [CLAUDE.md](CLAUDE.md) | Current build status, repository mechanics, and detailed run/test commands. |
-| [AGENTS.md](AGENTS.md) | Pat and the agent's working agreement, including the readability standard. |
+| [AGENTS.md](../AGENTS.md) | Pat and the agent's working agreement, including the readability standard. |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development, testing, documentation, and review workflow. |
 | [CODE_NOTES.md](CODE_NOTES.md) | Longer topic-based explanations and worked examples for difficult code. |
 | [NOTES.md](NOTES.md) | Chronological journal of discoveries, gotchas, and work chunks. |
 | [docker-compose.yml](docker-compose.yml) | Starts PostgreSQL (`db`) and the FastAPI server (`api`); the frontend runs locally with Vite. |
 | [Makefile](Makefile) | Shortcuts for common Docker, frontend, database, and test commands; `make help` lists them. |
 | [.env.example](.env.example) | Names and sample values for local environment variables; copy it to the ignored `.env` and supply the ORS key. |
-| [.gitignore](.gitignore) | Keeps local secrets, dependencies, caches, and build output out of Git. |
+| [.gitignore](../.gitignore) | Keeps local secrets, dependencies, caches, and build output out of Git. |
 
 The local `.env`, `frontend/node_modules/`, and `frontend/dist/` are local or generated files, not source files to study or commit.
 

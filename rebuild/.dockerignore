@@ -1,0 +1,8 @@
+# Keep local secrets, environments, and generated files out of the build context.
+.env
+.env.*
+.git
+.venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/

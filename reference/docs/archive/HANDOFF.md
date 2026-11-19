@@ -4,7 +4,7 @@
 > start it, then [REPO_STRUCTURE.md](../../REPO_STRUCTURE.md) to trace the code. This file records the
 > original project pitch and planning assumptions. Some services and components in sections 1–4
 > were never built; sections 5–11 are historical and should not be used for current status, paths,
-> or next steps. The solo working agreement is in [AGENTS.md](../../AGENTS.md).
+> or next steps. The solo working agreement is in [AGENTS.md](../../../AGENTS.md).
 
 _Last updated: 2026-09-15 · Phase: Planning complete, feasibility spike next_
 

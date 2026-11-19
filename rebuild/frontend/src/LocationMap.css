@@ -1,0 +1,55 @@
+/* Let the input map fill its panel with room for the location buttons over its corner */
+.location-map {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    z-index: 0;
+    cursor: crosshair;
+    border-radius: 4px;
+}
+
+/* Center a readable letter inside each colored location pin */
+.location-map-point {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    border: 2px solid white;
+    border-radius: 50%;
+    color: white;
+    font-weight: bold;
+}
+
+.location-map-point.start {
+    background-color: #15803d;
+}
+.location-map-point.destination {
+    background-color: #9f1239;
+}
+.location-map-point.trailhead {
+    background-color: #1d4ed8;
+}
+
+/* Show a grabbing cursor so users can tell that pins can be dragged */
+.location-map .leaflet-marker-draggable {
+    cursor: grab;
+}
+.location-map .leaflet-marker-draggable:active {
+    cursor: grabbing;
+}
+
+/* Put a ring around the selected pin to show which one Delete or Backspace removes */
+.location-map .is-selected .location-map-point {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+}
+
+/* Give the map its own height when the page stacks on a small or short screen */
+@media (max-width: 800px), (max-height: 480px) {
+    .location-map {
+        flex: none;
+        height: 320px;
+    }
+}

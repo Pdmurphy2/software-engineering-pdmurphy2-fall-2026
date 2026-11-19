@@ -1,0 +1,49 @@
+/* Let the results map fill the space below the trip summary */
+.route-map-frame {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    gap: 0.5rem;
+}
+.route-map {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    z-index: 0;
+    border-radius: 4px;
+}
+
+/* Keep numbered blue markers readable against the map background */
+.route-map-checkpoint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: #1d4ed8;
+    box-shadow: 0 0 0 1px #172033, 0 2px 5px #17203366;
+    color: white;
+    font-weight: bold;
+}
+/* Turn the selected marker orange and add a ring around it */
+.route-map-marker[aria-pressed="true"] .route-map-checkpoint {
+    background: #c2410c;
+    outline: 3px solid #ffedd5;
+    outline-offset: 2px;
+}
+.route-map-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+/* Give the results map its own height when the panels stack on smaller screens */
+@media (max-width: 800px), (max-height: 480px) {
+    .route-map {
+        flex: none;
+        height: 340px;
+    }
+}

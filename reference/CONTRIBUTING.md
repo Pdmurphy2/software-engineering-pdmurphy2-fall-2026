@@ -1,17 +1,20 @@
 # Contributing
 
-How changes get made in this repository. This is a solo project, not a team — see `AGENTS.md` for
+These mechanics describe the reference app; run its commands from `reference/`. The shared working
+agreement is [AGENTS.md](../AGENTS.md), and current rebuild guidance is in [../CLAUDE.md](../CLAUDE.md).
+
+How changes get made in this repository. This is a solo project, not a team — see `../AGENTS.md` for
 the human/AI working agreement specifically; this file is the mechanics that agreement produces.
 
 ---
 
 ## Workflow
 
-No branches, no pull requests, no CI — `AGENTS.md` states this up front as a deliberate choice for a
+No branches, no pull requests, no CI — `../AGENTS.md` states this up front as a deliberate choice for a
 solo build, not an oversight. Work happens directly on `main`, in small, explainable chunks (roughly
 one module plus its tests per pass). The actual step-by-step (agree on the chunk → write tests first
 → watch them fail → write the minimal code to pass → walk the diff out loud → Pat reads and can
-explain it → commit) lives in `AGENTS.md`'s Process section, not here.
+explain it → commit) lives in `../AGENTS.md`'s Process section, not here.
 
 Pat runs every `git add`/`git commit` himself, by design — Claude proposes a commit message, never
 stages or commits.
@@ -31,7 +34,7 @@ over looking process-correct.
 
 ## Code Style
 
-Follow the [readability and documentation standard in AGENTS.md](AGENTS.md#readability-and-documentation)
+Follow the [readability and documentation standard in AGENTS.md](../AGENTS.md#readability-and-documentation)
 for docstrings, block comments, names, and links to background explanations.
 
 | Area | Tools |
@@ -45,7 +48,7 @@ for docstrings, block comments, names, and links to background explanations.
 - New logic needs a test, named after the requirement ID it satisfies where one exists (e.g.
   `test_fr38_...`, `test_fr61_...`) — greppable from test name back to the line in
   `docs/requirements.md` it proves.
-- Watch it fail first, for the right reason, before making it pass (`AGENTS.md`'s Process section).
+- Watch it fail first, for the right reason, before making it pass (`../AGENTS.md`'s Process section).
 - **Never call live external APIs in unit or integration tests.** Use recorded fixtures in
   `backend/tests/fixtures/` — real recorded responses, not hand-guessed shapes.
 - Store all times in UTC in tests and code.
@@ -73,7 +76,7 @@ for docstrings, block comments, names, and links to background explanations.
 ## Documentation
 
 Specifications and decisions live in `docs/`; working guidance and code notes also live at the
-repository root. Documentation is part of the definition of done. When you:
+reference project root. Documentation is part of the definition of done. When you:
 
 | Change | Update |
 |---|---|

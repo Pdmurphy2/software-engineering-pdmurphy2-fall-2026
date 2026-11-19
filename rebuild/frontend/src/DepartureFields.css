@@ -1,0 +1,50 @@
+/* Group the calendar, shortcut, and time choices into one departure control */
+.departure-fields {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+}
+.departure-date-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0.5rem;
+}
+.departure-date-row button {
+    font-size: 0.85rem;
+}
+.departure-time {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.trip-form .departure-time > legend {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    margin: 0 0 0.3rem;
+    padding: 0;
+    font-size: 0.9rem;
+    font-weight: normal;
+}
+/* Keep the hour, colon, minute, and AM/PM choices aligned in one row */
+.departure-time-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.5rem;
+}
+.departure-timezone {
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+/* Put the shortcut below the calendar when a phone is too narrow for both beside each other */
+@media (max-width: 400px) {
+    .departure-date-row {
+        grid-template-columns: 1fr;
+    }
+}

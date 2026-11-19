@@ -1,0 +1,41 @@
+# Keep the rebuild's containers separate from the reference app's Compose project.
+name: route-weather-rebuild
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      # Local development credentials; only the API can reach this unpublished database port
+      POSTGRES_USER: routeweather
+      POSTGRES_PASSWORD: routeweather
+      POSTGRES_DB: routeweather
+    volumes:
+      # Keep catalog data when containers stop or are replaced
+      - db_data:/var/lib/postgresql/data
+      # PostgreSQL runs this SQL when it initializes an empty data volume
+      - ./backend/sql/001_trails.sql:/docker-entrypoint-initdb.d/001_trails.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U routeweather -d routeweather"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      # Compose reads this value from rebuild/.env and passes it only to Python
+      ORS_API_KEY: ${ORS_API_KEY:-}
+      # db is the service name inside Docker's network, rather than the laptop's localhost
+      DATABASE_URL: postgresql://routeweather:routeweather@db:5432/routeweather
+    ports:
+      # Laptop port on the left; container port on the right.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # Local edits are visible to Uvicorn's reloader; the container only reads these files.
+      - ./backend:/app/backend:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:

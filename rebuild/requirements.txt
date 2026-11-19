@@ -1,0 +1,16 @@
+# For Python 3.12. Direct dependencies are pinned; their own dependencies are not locked.
+
+# Web framework: connects HTTP requests to our Python functions.
+fastapi==0.141.1
+
+# Server: listens for HTTP requests and runs our FastAPI application.
+uvicorn==0.53.0
+
+# Define and validate the trip inputs received by the backend
+pydantic==2.14.3
+
+# Send routing/weather requests and let TestClient check the backend without a server
+httpx==0.28.1
+
+# Connect Python to PostgreSQL; binary includes the required client libraries
+psycopg[binary]==3.3.6

@@ -1,0 +1,175 @@
+/* Set the shared colors, text, and page styles used throughout the app */
+:root {
+    color-scheme: light dark;
+    font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.5;
+    color: var(--text);
+    background: var(--page-background);
+    --page-background: #f5f7fb;
+    --panel-background: #ffffff;
+    --soft-background: #eef3f8;
+    --text: #172033;
+    --muted: #526174;
+    --border: #d6deea;
+    --accent: #2563eb;
+}
+
+* {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+}
+
+/* Center the content and cap its width on large displays */
+.app {
+    max-width: 1680px;
+    margin: 0 auto;
+    padding: 0rem;
+}
+
+.app-header {
+    padding-top: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+/* Leave room to scroll past the header and view the planner with small top/bottom gutters */
+.planner-workspace {
+    height: calc(100dvh - 2rem);
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    margin-bottom: 1rem;
+}
+/* Hide the planner on results even though its usual layout uses a grid */
+.planner-workspace[hidden] {
+    display: none;
+}
+.app-header h1 {
+    margin: 0;
+    font-size: clamp(1.6rem, 4vw, 2rem);
+}
+.app-header p {
+    margin: 0.4rem 0 0;
+    color: var(--muted);
+}
+
+h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1.25rem;
+}
+h3 {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+}
+p {
+    margin: 0 0 0.75rem;
+}
+a {
+    color: #1d4ed8;
+    text-underline-offset: 0.15em;
+}
+
+button, input, select {
+    font: inherit;
+}
+button, input:not([type="radio"]), select {
+    min-height: 42px;
+    border-radius: 4px;
+}
+
+button {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    background: var(--soft-background);
+    color: var(--text);
+    cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+    border-color: var(--accent);
+}
+button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+input:not([type="radio"]), select {
+    width: 100%;
+    min-width: 0;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--border);
+    background: var(--panel-background);
+    color: var(--text);
+}
+
+/* Show a clear outline on the control or link being used with the keyboard */
+:focus-visible {
+    outline: 3px solid #60a5fa;
+    outline-offset: 3px;
+}
+
+.primary-button {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+    font-weight: 600;
+}
+.primary-button:hover:not(:disabled) {
+    background: #1d4ed8;
+}
+
+.panel {
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel-background);
+}
+.hint, .weather-note, .data-sources {
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+/* Keep text available to screen readers while hiding it from the visible layout */
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Switch to dark colors when the browser prefers a dark appearance */
+@media (prefers-color-scheme: dark) {
+    :root {
+        --page-background: #101826;
+        --panel-background: #192435;
+        --soft-background: #223148;
+        --text: #e5edf7;
+        --muted: #a7b4c6;
+        --border: #344458;
+    }
+    a {
+        color: #93c5fd;
+    }
+}
+
+@media (max-width: 800px) {
+    .app {
+        padding: 1rem;
+    }
+    .app-header {
+        padding-top: 0;
+    }
+}
+
+/* Small or very short windows stack the planner and let its height follow the contents */
+@media (max-width: 800px), (max-height: 480px) {
+    .planner-workspace {
+        height: auto;
+        display: block;
+    }
+}

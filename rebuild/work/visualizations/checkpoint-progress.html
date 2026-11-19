@@ -1,0 +1,89 @@
+<div id="checkpoint-progress-example">
+  <label class="form-label" for="checkpoint-progress-minute">
+    Time since departure: <output data-minute-value class="tabular-nums">15 minutes</output>
+  </label>
+  <input id="checkpoint-progress-minute" class="form-range" type="range" min="10" max="25" step="0.5" value="15" aria-label="Minutes since departure">
+  <div class="endpoints">
+    <span><strong>B · mile 1</strong><br>Reached at minute 10</span>
+    <span><strong>C · mile 4</strong><br>Reached at minute 25</span>
+  </div>
+  <div class="route-track" role="img" aria-label="Position one-third of the way from B to C" data-track>
+    <div class="progress" role="progressbar" aria-label="Progress from B to C" aria-valuemin="0" aria-valuemax="100" aria-valuenow="33.33" data-progress>
+      <div class="progress-bar" style="width:33.333333%" data-bar></div>
+    </div>
+    <div class="traveler" style="left:33.333333%" aria-hidden="true" data-marker></div>
+  </div>
+  <output class="tabular-nums" aria-live="polite" data-detail>5 of 15 minutes from B to C · Mile 2</output>
+</div>
+<style>
+  #checkpoint-progress-example {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--font-size-base) * 1);
+    color: var(--foreground);
+  }
+  #checkpoint-progress-example .endpoints {
+    display: flex;
+    justify-content: space-between;
+    gap: calc(var(--font-size-base) * 1);
+  }
+  #checkpoint-progress-example .endpoints > :last-child { text-align: right; }
+  #checkpoint-progress-example strong { font-weight: 500; }
+  #checkpoint-progress-example .route-track {
+    position: relative;
+    margin: calc(var(--font-size-base) * 0.5);
+  }
+  #checkpoint-progress-example .traveler {
+    position: absolute;
+    top: 50%;
+    width: calc(var(--font-size-base) * 1);
+    height: calc(var(--font-size-base) * 1);
+    border-radius: 50%;
+    background: var(--viz-series-1);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+</style>
+<script>
+(() => {
+  const root = document.getElementById('checkpoint-progress-example');
+  const slider = root.querySelector('#checkpoint-progress-minute');
+  const minuteValue = root.querySelector('[data-minute-value]');
+  const detail = root.querySelector('[data-detail]');
+  const bar = root.querySelector('[data-bar]');
+  const marker = root.querySelector('[data-marker]');
+  const progress = root.querySelector('[data-progress]');
+  const track = root.querySelector('[data-track]');
+
+  function render(value) {
+    let minute = Number(value);
+    if (!Number.isFinite(minute)) minute = 15;
+    minute = Math.max(10, Math.min(25, minute));
+    const minutesFromB = minute - 10;
+    const fraction = minutesFromB / 15;
+    const mile = 1 + 3 * fraction;
+    const percent = fraction * 100;
+    slider.value = String(minute);
+    minuteValue.textContent = minute + ' minutes';
+    detail.textContent = minutesFromB + ' of 15 minutes from B to C · Mile ' + Number(mile.toFixed(2));
+    bar.style.width = percent + '%';
+    marker.style.left = percent + '%';
+    progress.setAttribute('aria-valuenow', percent.toFixed(2));
+    track.setAttribute('aria-label', percent.toFixed(1) + '% of the way from B to C, at mile ' + mile.toFixed(2));
+    slider.setAttribute('aria-valuetext', minute + ' minutes after departure, at mile ' + mile.toFixed(2));
+  }
+
+  render(window.openai?.widgetState?.modelContent?.checkpoint_minute ?? 15);
+  slider.addEventListener('input', () => render(slider.value));
+  slider.addEventListener('change', () => {
+    window.openai?.setWidgetState({
+      modelContent: { checkpoint_minute: Number(slider.value) },
+      privateContent: null
+    }).catch(() => {});
+  });
+  window.addEventListener('openai:set_globals', event => {
+    const state = event.detail?.globals?.widgetState;
+    if (state) render(state.modelContent?.checkpoint_minute ?? 15);
+  });
+})();
+</script>
