@@ -1,14 +1,9 @@
 import { useEffect, useRef } from "react";
-import L from "leaflet";
+import Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "./RouteMap.css";
 
-/**
- * Draw the completed route and let its numbered markers select matching checkpoint cards
- * @param props Longitude-first route coordinates and optional driving/hiking legs, checkpoints with zero-based seq,
- * selectedCheckpointSeq (null for no selection), and onSelectCheckpoint(seq) callback
- * @returns A map and selection hint; weather details are displayed in the adjacent list
- */
+// Draw the completed route and let its numbered markers select matching checkpoint cards
 export default function RouteMap(props) {
     const route = props.route;
     const checkpoints = props.checkpoints;
@@ -18,14 +13,12 @@ export default function RouteMap(props) {
     const onSelectRef = useRef(props.onSelectCheckpoint);
 
     // Let existing marker listeners call the latest selection function supplied by TripResults
-    useEffect(function () {
-        onSelectRef.current = props.onSelectCheckpoint;
-    }, [props.onSelectCheckpoint]);
+    useEffect(function () {onSelectRef.current = props.onSelectCheckpoint;}, [props.onSelectCheckpoint]);
 
     // Build the map for the supplied trip without rebuilding it when checkpoint selection changes
     useEffect(function () {
-        const map = L.map(containerRef.current, { scrollWheelZoom: true, trackResize: false });
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        const map = Leaflet.map(containerRef.current, { scrollWheelZoom: true, trackResize: false });
+        Leaflet.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
             maxZoom: 19,
         }).addTo(map);
@@ -37,10 +30,11 @@ export default function RouteMap(props) {
         for (const leg of legs) {
             const points = leg.coordinates.map(function (point) { return [point[1], point[0]]; });
             const color = route.legs ? (leg.mode === "driving" ? "#1d4ed8" : "#a21caf") : "#334155";
-            L.polyline(points, { color, weight: 4 }).addTo(map);
+            Leaflet.polyline(points, { color, weight: 4 }).addTo(map);
         }
         // Find an area containing the whole trip so every section fits in the map
-        const routeBounds = L.latLngBounds(mapCoordinates);
+        const routeBounds = Leaflet.latLngBounds(mapCoordinates);
+        // Fit the whole route on the map at startup and after a resize
         function fitRoute() {
             map.fitBounds(routeBounds, { padding: [28, 28], maxZoom: 15, animate: false });
         }
@@ -49,11 +43,11 @@ export default function RouteMap(props) {
 
         const markers = new Map();
         for (const checkpoint of checkpoints) {
-            // Create a numbered blue pin to match this checkpoint's card
+            // Markers and cards share seq starting at zero but show numbers starting at one
             const numberElement = document.createElement("span");
             numberElement.className = "route-map-checkpoint";
             numberElement.textContent = String(checkpoint.seq + 1);
-            const icon = L.divIcon({
+            const icon = Leaflet.divIcon({
                 html: numberElement,
                 className: "route-map-marker",
                 iconSize: [32, 32],
@@ -62,7 +56,7 @@ export default function RouteMap(props) {
             const label = "Checkpoint " + (checkpoint.seq + 1)
                 + (checkpoint.leg_label ? " (" + checkpoint.leg_label + ")" : "")
                 + ": " + checkpoint.weather.severity_label;
-            const marker = L.marker([checkpoint.lat, checkpoint.lon], {
+            const marker = Leaflet.marker([checkpoint.lat, checkpoint.lon], {
                 icon,
                 title: label,
                 autoPanOnFocus: false,
@@ -77,9 +71,9 @@ export default function RouteMap(props) {
             element.setAttribute("aria-controls", "checkpoint-" + checkpoint.seq);
 
             // Let Space select a marker too; Leaflet already supports Enter
-            L.DomEvent.on(element, "keydown", function (event) {
+            Leaflet.DomEvent.on(element, "keydown", function (event) {
                 if (event.key === " ") {
-                    L.DomEvent.stop(event);
+                    Leaflet.DomEvent.stop(event);
                     marker.fire("click");
                 }
             });

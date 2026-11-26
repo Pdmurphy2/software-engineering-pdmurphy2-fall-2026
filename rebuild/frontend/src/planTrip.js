@@ -1,16 +1,8 @@
 /* Ask the backend for a trip, connecting two requests when the user chooses Drive + hike */
 
-/**
- * Plan one trip, or a drive followed immediately by a hike
- * @param inputs Form values: named degree points, local departure text, and driving/hiking/drive-hike
- * drive-hike also requires trailhead; destination is the hiking endpoint in that mode
- * @param onProgress Optional callback receiving a short message while each leg is requested
- * @returns A backend plan, or combined route/checkpoints/weather_summary with per-leg route data
- * @throws Error for invalid local departure, an unusable drive arrival, or a failed plan request
- * If either request fails, no combined plan is returned
- */
+// Plan a single trip or connect a drive and a hike at the trailhead
 export async function planTrip(inputs, onProgress = function () {}) {
-    // Convert the local departure to UTC and the coordinate text to numbers
+    // Convert the local departure to UTC and the named coordinates in degrees to numbers
     const departure = new Date(inputs.departureLocal).toISOString();
     const origin = numericPoint(inputs.origin);
     const destination = numericPoint(inputs.destination);
@@ -21,6 +13,7 @@ export async function planTrip(inputs, onProgress = function () {}) {
 
     // Plan the drive from Start to Trailhead before requesting the hike
     const trailhead = numericPoint(inputs.trailhead);
+    // Let the caller show progress while each leg is requested
     onProgress("Planning the drive...");
     const drive = await requestPlan(
         { origin, destination: trailhead, mode: "driving", departure_at: departure },
@@ -38,26 +31,19 @@ export async function planTrip(inputs, onProgress = function () {}) {
         { origin: trailhead, destination, mode: "hiking", departure_at: driveArrival },
         "Hike", { origin: "Trailhead", destination: "Hike destination" },
     );
-    // Return one displayable trip after both sections have succeeded
+    // Return the combined plan only after both requests succeed
     return combineTripPlans(drive, hike);
 }
 
-/** Turn the form's latitude and longitude text into numbers for the backend */
+// Turn the form's latitude and longitude text into numbers for the backend
 function numericPoint(point) {
     return { lat: Number(point.lat), lon: Number(point.lon) };
 }
 
-/**
- * Send one existing driving or hiking request through the Vite proxy
- * @param request Backend-shaped points in degrees, mode, and timezone-aware departure_at text
- * @param legLabel Optional Drive/Hike prefix used to identify a failing part of a combined trip
- * @param locationLabels Display names for origin/destination in backend validation errors
- * @returns The parsed JSON plan from the backend
- * @throws Error for network, format, validation, or routing failures
- */
+// Send one trip request to the backend and return its plan or throw a readable error
 async function requestPlan(request, legLabel = "", locationLabels = { origin: "Start", destination: "Destination" }) {
     try {
-        // Send the prepared trip as JSON through the frontend proxy to FastAPI
+        // Send the mode, named points in degrees, and timezone-aware departure as JSON through Vite
         const response = await fetch("/api/trips/plan", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -87,14 +73,7 @@ async function requestPlan(request, legLabel = "", locationLabels = { origin: "S
     }
 }
 
-/**
- * Combine two successful plans while keeping each leg's coordinates and rated weather
- * @param drive Driving response with route meters/seconds and checkpoints in route order
- * @param hike Hiking response whose departure is the drive's arrival time
- * @returns A new plan with summed totals, unique checkpoint numbers, whole-trip offsets,
- * and the first highest-rated checkpoint across both legs; original plans remain unchanged
- * Drive arrival and hike start both remain because their mode-specific weather ratings may differ
- */
+// Build a new trip from the driving and hiking plans while keeping each leg's weather ratings
 export function combineTripPlans(drive, hike) {
     // Copy the driving checkpoints and label the final one as the trailhead arrival
     const driveArrival = drive.checkpoints.at(-1);
@@ -102,6 +81,7 @@ export function combineTripPlans(drive, hike) {
         const legLabel = index === drive.checkpoints.length - 1 ? "Drive · trailhead arrival" : "Drive";
         return { ...checkpoint, mode: "driving", leg_label: legLabel };
     });
+    // Keep both the drive arrival and the hike start because their weather ratings may differ
     for (const checkpoint of hike.checkpoints) {
         // Give hiking checkpoints unique numbers and offsets measured from the whole trip's start
         let legLabel = "Hike";

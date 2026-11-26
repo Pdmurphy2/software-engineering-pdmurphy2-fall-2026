@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-/**
- * Search for place names and pass the chosen location back to the form
- * @param props A location label and an onSelect callback accepting a named place with lat/lon degrees
- * @returns Search controls and buttons for matching place labels
- */
+// Search for places and pass the chosen result back to the form
 export default function LocationSearch(props) {
     // Remember the typed search, returned places, feedback, and whether a search is running
     const [query, setQuery] = useState("");
@@ -22,8 +18,8 @@ export default function LocationSearch(props) {
         };
     }, []);
 
+    // Store the new text and clear the previous search
     function handleQueryChange(event) {
-        // When the text changes, cancel the old search and clear its results and message
         requestRef.current?.abort();
         requestRef.current = null;
         setQuery(event.target.value);
@@ -32,6 +28,7 @@ export default function LocationSearch(props) {
         setIsSearching(false);
     }
 
+    // Look up places and show matches or an error for the current search
     async function handleSearch() {
         // Remove outside spaces and require at least two characters before searching
         const searchText = query.trim();
@@ -84,18 +81,18 @@ export default function LocationSearch(props) {
         }
     }
 
+    // Pass the chosen place back to the form and clear the search
     function handleSelect(place) {
-        // Tell the parent which place the user selected
+        // The place includes a label and named latitude and longitude in degrees
         props.onSelect(place);
-        // Clear the search controls now that the chosen location is stored by the form
         setQuery("");
         setPlaces([]);
         setMessage("");
     }
 
+    // Make Enter search for places without submitting the whole trip
     function handleKeyDown(event) {
         if (event.key === "Enter") {
-            // Make Enter search for places without submitting the whole trip
             event.preventDefault();
             handleSearch();
         }

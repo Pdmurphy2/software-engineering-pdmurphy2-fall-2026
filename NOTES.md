@@ -954,3 +954,28 @@ Corrected stale comments about coordinate conversion and catalog loading to matc
 Frontend build and all 11 planning checks pass; built JavaScript and CSS are byte-for-byte unchanged
 HTML output differs only through the updated explanatory comments; no behavior or structure changes
 Whitespace checks pass — nothing staged or committed
+
+## 2026-11-22 — weather component comments for studying
+
+While walking through CheckpointWeather.jsx, Pat preferred a one-line description above each function
+Used plain-English summaries for all four functions, with units and missing-value behavior explained beside the conversions
+Pat made this the default in the working agreement, with extra details where readers need them
+
+## 2026-11-22 — function headers across the rebuild frontend
+
+Reviewed 56 named functions and updated the headers that needed a plain-English purpose line
+Moved details like coordinate order and units beside the code that uses them
+All 11 frontend tests passed, and the production build matched the output from before the comment pass byte for byte
+
+## 2026-11-22 — hands-on departure field practice
+
+Started a separate practice component with one date input to trace React state and change handlers together
+
+## 2026-11-23 — checkpoint badge fallback
+
+While rebuilding the weather component for practice, Pat spotted a duplicate fallback for the badge style
+Use the backend rating directly and fall back to unknown when it is missing, preserving the valid Clear rating of zero
+
+## 2026-11-23 — map pin validation comments
+
+While walking through LocationMap.jsx, Pat asked for comments that separate the coordinate check from removing a pin and moving on

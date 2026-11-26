@@ -1,12 +1,6 @@
 import LocationSearch from "./LocationSearch";
 
-/**
- * Show one location's search, selected name, and editable coordinates
- * @param props label names the point; latitude/longitude are degree text owned by TripForm
- * locationLabel is a chosen place name or empty; onSelect receives a search result
- * onLatitudeChange/onLongitudeChange receive input events and update the parent's state
- * @returns A fieldset with required geographic coordinates and an optional place search
- */
+// Show one location's search, selected name, and editable coordinates
 export default function LocationFields(props) {
     const lowerLabel = props.label.toLowerCase();
     return (
@@ -23,7 +17,7 @@ export default function LocationFields(props) {
             <details className="coordinate-editor" onInvalidCapture={function (event) { event.currentTarget.open = true; }}>
                 <summary>Edit {lowerLabel} coordinates</summary>
                 <div className="coordinate-fields">
-                    {/* Display the parent's coordinate values and report edits through its callbacks */}
+                    {/* Show coordinates as text in degrees and let TripForm handle input changes */}
                     <label>
                         Latitude
                         <input type="number" required step="any" min="-90" max="90" value={props.latitude}

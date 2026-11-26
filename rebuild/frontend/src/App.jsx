@@ -5,7 +5,7 @@ import TripResults from "./TripResults";
 import { planTrip } from "./planTrip";
 import "./App.css";
 
-/** Collect trip inputs through the form and show the completed plan on the results page **/
+// Show the planner and manage the trip results page
 export default function App() {
     // Remember which page is open, starting with the current URL
     const [page, setPage] = useState(pageFromURL);
@@ -26,6 +26,7 @@ export default function App() {
 
     // When browser Back or Forward changes the URL, update the page shown by React
     useEffect(function () {
+        // Read the new URL and update the current page
         function handleHistoryChange() {
             setPage(pageFromURL());
         }
@@ -135,7 +136,7 @@ export default function App() {
     );
 }
 
-/** Read the URL path and return results or planner, ignoring checkpoint links such as #checkpoint-3 **/
+// Choose the page from the URL path so checkpoint links stay on the results page
 function pageFromURL() {
     return window.location.pathname === "/results" ? "results" : "planner";
 }

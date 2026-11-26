@@ -43,18 +43,15 @@ project's authoritative readability standard.
 
 ### Function and module documentation
 
-- Give modules a short description of their responsibility. Document substantial functions with
-  [Google-style Python docstrings](https://google.github.io/styleguide/pyguide.html#383-functions-and-methods):
-  a summary, then `Args:`, `Returns:` (or `Yields:`), and `Raises:` where applicable. Use equivalent
-  JSDoc comments (`@param`, `@returns`, `@throws`) for TypeScript functions that need explanation.
-- Explain each argument's meaning, units, coordinate order, accepted values, and relevant defaults.
-  Describe the result's structure and what empty or missing values mean. Type hints already carry
-  types; the prose should add meaning.
-- Document side effects and exceptions callers need to understand, including relevant errors passed
-  through from other functions. Check the implementation before describing a guarantee or exception.
-- Keep simple helpers to a short docstring when their name and signature already explain the rest.
-  Omit sections that add nothing; descriptive test names and short setup comments usually suffice
-  for tests. Explain data classes and their fields where names and types leave important ambiguity.
+- Give each module a short description of its job.
+- Start each function with one plain-English line that says what it does, with no trailing period.
+  Use a `//` comment above a JavaScript or TypeScript function and a short docstring inside a Python function.
+- Explain details like units, coordinate order, defaults, and missing values beside the code that
+  uses them. If callers need extra information about inputs, results, side effects, or errors, add
+  a short plain-English note at the function. Check the implementation before describing what callers
+  can rely on.
+- For tests, descriptive names and short setup comments usually suffice. Explain data class fields
+  when their names and types leave room for confusion.
 
 ### Block and inline comments
 

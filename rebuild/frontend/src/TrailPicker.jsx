@@ -3,12 +3,7 @@ import { useEffect, useRef, useState } from "react";
 const METERS_PER_MILE = 1609.344;
 const FEET_PER_METER = 3.28084;
 
-/**
- * Show our trail catalog and pass the chosen trail back to TripForm
- * @param props selectedTrail is a catalog entry or null for custom locations
- * onSelect receives a trail with named trailhead/destination points, or null to use custom locations
- * @returns An optional chooser with recorded one-way miles and elevation gain in feet
- */
+// Show the trail catalog and pass the chosen trail back to TripForm
 export default function TrailPicker(props) {
     // Remember the catalog, filter text, loading/error state, and retry requests
     const [trails, setTrails] = useState([]);
@@ -22,6 +17,7 @@ export default function TrailPicker(props) {
     // Load trails when this chooser appears or Retry is clicked, cancelling old requests during cleanup
     useEffect(function () {
         const controller = new AbortController();
+        // Fetch the catalog and show any error from the current request
         async function loadTrails() {
             setIsLoading(true);
             setErrorMessage("");
@@ -50,8 +46,9 @@ export default function TrailPicker(props) {
         return function () { controller.abort(); };
     }, [retryCount]);
 
+    // Send the choice to TripForm and close the chooser
     function handleSelect(trail) {
-        // Tell TripForm which trail was selected, or pass null for custom locations
+        // Pass the trail with its named endpoints, or null for custom locations
         props.onSelect(trail);
         setQuery("");
         // Close the choices and move keyboard focus back to the visible summary
@@ -67,7 +64,7 @@ export default function TrailPicker(props) {
         <details className="trail-picker" ref={detailsRef}>
             {/* Show the selected trail name, or invite the user to choose a trail */}
             <summary>{props.selectedTrail ? props.selectedTrail.name : "Choose a trail (optional)"}</summary>
-            {/* Include recorded miles and elevation gain only when a trail is selected */}
+            {/* Show the selected trail's recorded one-way miles and elevation gain in feet */}
             {props.selectedTrail && (
                 <p className="trail-description">
                     {props.selectedTrail.region} · {(props.selectedTrail.distance_m / METERS_PER_MILE).toFixed(1)} miles one way

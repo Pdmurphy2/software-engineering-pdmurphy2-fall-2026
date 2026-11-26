@@ -5,12 +5,7 @@ import "./TripResults.css";
 
 const METERS_PER_MILE = 1609.344;
 
-/**
- * Show the trip summary, map, and checkpoint cards with one shared selection
- * @param props Route in meters/seconds, rated checkpoints, weather summary, heading ref,
- * and onBackToPlanner callback for returning to the existing form
- * @returns Trip facts above the map, selectable cards, and supporting forecast details
- */
+// Show the trip summary, map, and checkpoint cards with one shared selection
 export default function TripResults(props) {
     const route = props.route;
     const checkpoints = props.checkpoints;
@@ -22,14 +17,11 @@ export default function TripResults(props) {
     const [selectedCheckpointSeq, setSelectedCheckpointSeq] = useState(null);
     const listRef = useRef(null);
 
-    /**
-     * Select a checkpoint in both views and scroll to its card when requested
-     * @param seq Zero-based checkpoint sequence shared by markers and cards
-     * @param scrollToCard True for map clicks and summary links; defaults to false for card clicks
-     * @returns Nothing; updates React selection and may scroll the list (or page on phones)
-     */
+    // Select a checkpoint in both views and scroll to its card when requested
     function selectCheckpoint(seq, scrollToCard = false) {
+        // Markers and cards share the same checkpoint number starting at zero
         setSelectedCheckpointSeq(seq);
+        // Map clicks and summary links ask to scroll, while card clicks just select
         if (!scrollToCard) return;
 
         const list = listRef.current;
@@ -49,6 +41,7 @@ export default function TripResults(props) {
 
     // When a checkpoint link or browser history changes, select the checkpoint named in the URL
     useEffect(function () {
+        // Match the URL fragment to a checkpoint or clear the selection
         function selectLinkedCheckpoint() {
             const checkpoint = checkpoints.find(function (item) {
                 return window.location.hash === "#checkpoint-" + item.seq;
@@ -77,7 +70,7 @@ export default function TripResults(props) {
                     </header>
                     <div className="route-summary">
                         <h2 className="visually-hidden" id="route-summary-title">Route summary</h2>
-                        {/* Show miles, minutes, arrival, and worst weather using the returned trip data */}
+                        {/* Convert the route's meters and seconds to miles and minutes for the summary */}
                         <dl className="route-totals">
                             <div>
                                 <dt>Distance</dt>
@@ -226,15 +219,11 @@ export default function TripResults(props) {
     );
 }
 
-/**
- * Show a short local time, adding a date when a trip reaches a different calendar day
- * @param eta UTC arrival text, or a missing value when the trip has no checkpoints
- * @param departureETA UTC text for the first checkpoint, used to detect an overnight trip
- * @returns Local hours/minutes, a time with month/day for another day, or Unavailable
- */
+// Show the arrival in local time and include the date if it differs from departure
 function formatTripTime(eta, departureETA) {
     // Show an unavailable label when no arrival time was supplied
     if (!eta) return "Unavailable";
+    // The backend gives us UTC and the browser formats it in local time
     const arrival = new Date(eta);
     const time = arrival.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     // Add month and day when the arrival falls on a different local date from departure

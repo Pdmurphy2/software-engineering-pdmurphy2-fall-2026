@@ -5,23 +5,19 @@ import "./DepartureFields.css";
 const HOURS = Array.from({ length: 12 }, function (_, index) { return String(index + 1); });
 const MINUTES = Array.from({ length: 60 }, function (_, index) { return String(index).padStart(2, "0"); });
 
-/**
- * Show date and time choices and send the combined local departure to TripForm
- * @param props onChange receives YYYY-MM-DDTHH:mm without a timezone, or an empty string
- *   while required choices are incomplete — AM is the initial period, with other fields blank
- * @returns A date picker, hour/minute/AM-PM selectors, and a shortcut that fills all four choices
- */
+// Collect the local departure date and time and pass them to TripForm
 export default function DepartureFields(props) {
-    // Remember the separate choices; date, hour, and minute start blank
+    // Start with AM selected and leave the date, hour, and minute blank
     const [fields, setFields] = useState({ date: "", hour: "", minute: "", period: "AM" });
 
+    // Save the changed choices and tell TripForm the new departure
     function updateFields(changes) {
-        // Replace the changed choices while keeping the rest, then tell TripForm the new departure
         const nextFields = { ...fields, ...changes };
         setFields(nextFields);
         props.onChange(departureFromFields(nextFields));
     }
 
+    // Fill the departure fields with the local time fifteen minutes from now
     function handleIn15Minutes() {
         // Find fifteen minutes from now and read its date and time in the browser's local timezone
         const departure = new Date(Date.now() + 15 * 60 * 1000);
@@ -92,11 +88,7 @@ export default function DepartureFields(props) {
     );
 }
 
-/**
- * Combine complete choices into the local date/time text that App already accepts
- * @param fields Calendar date YYYY-MM-DD, hour 1–12, minute 00–59, and AM/PM, kept as text
- * @returns YYYY-MM-DDTHH:mm, or an empty string if any required choice is missing
- */
+// Join the departure choices into local date and time text for TripForm
 function departureFromFields(fields) {
     // Leave the combined departure empty until every required choice is filled
     if (!fields.date || !fields.hour || !fields.minute || !fields.period) return "";

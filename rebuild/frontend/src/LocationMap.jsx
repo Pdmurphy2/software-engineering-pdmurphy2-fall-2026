@@ -1,19 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import L from "leaflet";
+import Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "./LocationMap.css";
 
-/**
- * Show the form's locations as pins the user can place, drag, select, or delete
- * @param props Start/destination coordinate text in degrees (start uses origin-named props),
- *   onSelect for map clicks,
- *   onMoveOrigin/onMoveDestination for pin drops, and a nullable searchPoint for deliberate centering
- *   searchPoint contains lat/lon for a place or bounds with named lat/lon points for a catalog choice
- *   Each location callback accepts named lat/lon in degrees
- *   isCombined adds trailhead degree text/onMoveTrailhead and renames Destination to Hike destination
- *   clickTarget names origin/trailhead/destination; onRemovePin accepts that endpoint name
- * @returns A map for input, separate from the completed route and weather map
- */
+// Show the form's locations as pins the user can place, move, select, or delete
 export default function LocationMap(props) {
     // Keep the actual map container, Leaflet map, and live marker objects between renders
     const containerRef = useRef(null);
@@ -25,8 +15,8 @@ export default function LocationMap(props) {
     // Create the map when its container appears and keep it while the form stays mounted
     useEffect(function () {
         // Let our size observer handle resizing, including when the hidden planner becomes visible
-        const map = L.map(containerRef.current, { scrollWheelZoom: true, trackResize: false }).setView([39.5, -98.35], 4);
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        const map = Leaflet.map(containerRef.current, { scrollWheelZoom: true, trackResize: false }).setView([39.5, -98.35], 4);
+        Leaflet.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
             maxZoom: 19,
         }).addTo(map);
@@ -51,12 +41,13 @@ export default function LocationMap(props) {
     // Send map clicks to the current form callback and remember the pin just placed
     useEffect(function () {
         const map = mapRef.current;
+        // Send the clicked coordinates to TripForm for the current Start, Trailhead, or Destination choice
         function handleClick(event) {
             const point = selectedCoordinates(event.latlng);
             if (point !== null) {
                 // Select this pin before the form advances its placement choice
                 setSelectedPin(props.clickTarget);
-                props.onSelect(point);
+                props.onSelect(point); 
             }
         }
         map.on("click", handleClick);
@@ -69,6 +60,7 @@ export default function LocationMap(props) {
     // Delete the selected pin only when the keyboard event comes from inside the map
     useEffect(function () {
         const container = containerRef.current;
+        // Ask TripForm to remove the selected endpoint when Delete or Backspace is pressed
         function handleDelete(event) {
             // Leave typing, modified shortcuts, repeated keys, and missing selections alone
             if (event.key !== "Delete" && event.key !== "Backspace") return;
@@ -91,19 +83,25 @@ export default function LocationMap(props) {
     // Add, move, or remove pins to match the coordinates currently stored by TripForm
     useEffect(function () {
         const map = mapRef.current;
+        // TripForm stores coordinates as text in degrees and calls Start "origin" in code
         const endpoints = [
             { key: "origin", label: "Start", style: "start", letter: "S", lat: props.originLatitude, lon: props.originLongitude, onMove: props.onMoveOrigin },
             { key: "trailhead", label: "Trailhead", style: "trailhead", letter: "T", lat: props.isCombined ? props.trailheadLatitude : "", lon: props.isCombined ? props.trailheadLongitude : "", onMove: props.onMoveTrailhead },
             { key: "destination", label: props.isCombined ? "Hike destination" : "Destination", style: "destination", letter: props.isCombined ? "H" : "D", lat: props.destinationLatitude, lon: props.destinationLongitude, onMove: props.onMoveDestination },
         ];
 
+        // Check each possible pin against the coordinates in the form
         for (const endpoint of endpoints) {
-            // Remove pins for blank or invalid coordinates instead of treating an empty field as zero
+            // Convert the coordinate text to numbers and look up the existing pin, if any
             const lat = Number(endpoint.lat);
             const lon = Number(endpoint.lon);
             let marker = markersRef.current[endpoint.key];
+
+            // Reject blank, invalid, or out-of-range coordinates
+            // Check the original text for blanks because Number("") gives zero, a valid coordinate
             if (endpoint.lat === "" || endpoint.lon === "" || !Number.isFinite(lat) || !Number.isFinite(lon)
                 || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+                // Remove the pin if it exists, clear its stored entry, and move on to the next location
                 marker?.remove();
                 delete markersRef.current[endpoint.key];
                 continue;
@@ -114,10 +112,8 @@ export default function LocationMap(props) {
                 const markerText = document.createElement("span");
                 markerText.textContent = endpoint.letter;
                 markerText.className = "location-map-point " + endpoint.style;
-                const icon = L.divIcon({
-                    html: markerText, className: "location-map-marker", iconSize: [30, 30], iconAnchor: [15, 15],
-                });
-                marker = L.marker([lat, lon], {
+                const icon = Leaflet.divIcon({html: markerText, className: "location-map-marker", iconSize: [30, 30], iconAnchor: [15, 15]});
+                marker = Leaflet.marker([lat, lon], {
                     icon: icon,
                     title: endpoint.label + " — drag to move; Delete or Backspace to remove",
                     draggable: true,
@@ -171,6 +167,7 @@ export default function LocationMap(props) {
 
     // Move the camera only for a deliberate search result or catalog choice
     useEffect(function () {
+        // A search supplies one lat/lon point and a catalog choice supplies a list under bounds
         if (props.searchPoint === null || props.searchPoint === undefined) return;
         const map = mapRef.current;
         if (props.searchPoint.bounds) {
@@ -186,10 +183,11 @@ export default function LocationMap(props) {
     return <div ref={containerRef} className="location-map" role="region" aria-label="Choose trip locations on the map" />;
 }
 
-/** Turn a clicked or dropped map position into valid latitude/longitude rounded to six decimals **/
+// Return a clicked or dropped position as lat/lon in degrees, or null if invalid
 function selectedCoordinates(latlng) {
     // Bring longitude back into -180 through 180 when panning across repeated copies of the world
     const point = latlng.wrap();
     if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng) || Math.abs(point.lat) > 90) return null;
+    // Round each coordinate to six decimal places before passing it back to the form
     return { lat: Number(point.lat.toFixed(6)), lon: Number(point.lng.toFixed(6)) };
 }
