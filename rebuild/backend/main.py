@@ -3,8 +3,8 @@
 from fastapi import FastAPI, HTTPException, Query
 
 from backend.checkpoints import generate_checkpoints
-from backend.geocoding import search_places
 from backend.hiking import cumulative_hiking_times
+from backend.place_search import search_places
 from backend.routing import get_route
 from backend.schemas import Trail, TripRequest
 from backend.severity import rate_checkpoints

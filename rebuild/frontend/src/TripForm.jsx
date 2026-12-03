@@ -33,7 +33,7 @@ export default function TripForm(props) {
     // ===================== Location handlers =================================
 
     // Use the chosen point as the trip's Start
-    function handleOriginSelect(place) {
+    function updateStartCoordinates(place) {
         // A different driving start does not change the selected hiking trail
         if (!isCombined) setSelectedTrail(null);
         setOriginLatitude(String(place.lat));
@@ -42,7 +42,7 @@ export default function TripForm(props) {
     }
 
     // Replace the destination and clear any catalog choice that no longer matches
-    function handleDestinationSelect(place) {
+    function updateDestinationCoordinates(place) {
         setSelectedTrail(null);
         setDestinationLatitude(String(place.lat));
         setDestinationLongitude(String(place.lon));
@@ -50,48 +50,39 @@ export default function TripForm(props) {
     }
 
     // Replace the trailhead and clear any catalog choice that no longer matches
-    function handleTrailheadSelect(place) {
+    function updateTrailheadCoordinates(place) {
         setSelectedTrail(null);
         setTrailheadLatitude(String(place.lat));
         setTrailheadLongitude(String(place.lon));
         setTrailheadLabel(place.label ?? "Location selected on map");
     }
 
-    // Fill Start from a search, center it on the map, and advance the map picker
-    function handleOriginSearchSelect(place) {
-        handleOriginSelect(place);
-        setMapTarget(isCombined ? "trailhead" : "destination");
+    // Save a chosen search result and ask the map to center on it
+    function applySearchResult(endpoint, place) {
+        updateLocationAndAdvance(endpoint, place);
         setMapSearchPoint({ lat: place.lat, lon: place.lon });
     }
 
-    // Fill the destination from a search and ask the map to center on it
-    function handleDestinationSearchSelect(place) {
-        handleDestinationSelect(place);
-        setMapSearchPoint({ lat: place.lat, lon: place.lon });
+    // Apply a map click to the location selected by the map buttons
+    function setLocationFromMapClick(point) {
+        updateLocationAndAdvance(mapTarget, point);
     }
 
-    // Fill the trailhead from a search and prepare the map to place the hiking endpoint
-    function handleTrailheadSearchSelect(place) {
-        handleTrailheadSelect(place);
-        setMapTarget("destination");
-        setMapSearchPoint({ lat: place.lat, lon: place.lon });
-    }
-
-    // Fill the location selected by the map buttons, then advance when there's another point
-    function handleMapSelect(point) {
-        if (mapTarget === "origin") {
-            handleOriginSelect(point);
+    // Fill the named location and advance the map picker after Start or Trailhead
+    function updateLocationAndAdvance(endpoint, point) {
+        if (endpoint === "origin") {
+            updateStartCoordinates(point);
             setMapTarget(isCombined ? "trailhead" : "destination");
-        } else if (mapTarget === "trailhead") {
-            handleTrailheadSelect(point);
+        } else if (endpoint === "trailhead") {
+            updateTrailheadCoordinates(point);
             setMapTarget("destination");
         } else {
-            handleDestinationSelect(point);
+            updateDestinationCoordinates(point);
         }
     }
 
     // Delete only the selected pin and prepare the map to replace that same point
-    function handlePinRemove(endpoint) {
+    function clearLocationForPin(endpoint) {
         if (endpoint === "origin") {
             if (!isCombined) setSelectedTrail(null);
             setOriginLatitude("");
@@ -113,47 +104,25 @@ export default function TripForm(props) {
         setMapTarget(endpoint);
     }
 
-    // Store typed coordinates and clear old labels or trail choices that no longer match
-    // Save the typed Start latitude
-    function handleLatitudeChange(event) {
-        if (!isCombined) setSelectedTrail(null);
-        setOriginLatitude(event.target.value);
-        setOriginLabel("");
-    }
+    // Save one typed coordinate as text in degrees and clear any old place name
+    function updateCoordinate(endpoint, coordinate, value) {
+        // Editing the driving start of a combined trip keeps the selected hiking trail
+        if (endpoint !== "origin" || !isCombined) setSelectedTrail(null);
 
-    // Save the typed Start longitude
-    function handleLongitudeChange(event) {
-        if (!isCombined) setSelectedTrail(null);
-        setOriginLongitude(event.target.value);
-        setOriginLabel("");
-    }
-
-    // Save the typed destination latitude
-    function handleDestinationLatitudeChange(event) {
-        setSelectedTrail(null);
-        setDestinationLatitude(event.target.value);
-        setDestinationLabel("");
-    }
-
-    // Save the typed destination longitude
-    function handleDestinationLongitudeChange(event) {
-        setSelectedTrail(null);
-        setDestinationLongitude(event.target.value);
-        setDestinationLabel("");
-    }
-
-    // Save the typed trailhead latitude
-    function handleTrailheadLatitudeChange(event) {
-        setSelectedTrail(null);
-        setTrailheadLatitude(event.target.value);
-        setTrailheadLabel("");
-    }
-
-    // Save the typed trailhead longitude
-    function handleTrailheadLongitudeChange(event) {
-        setSelectedTrail(null);
-        setTrailheadLongitude(event.target.value);
-        setTrailheadLabel("");
+        // Update the latitude or longitude of the location whose field changed
+        if (endpoint === "origin") {
+            if (coordinate === "latitude") setOriginLatitude(value);
+            else setOriginLongitude(value);
+            setOriginLabel("");
+        } else if (endpoint === "trailhead") {
+            if (coordinate === "latitude") setTrailheadLatitude(value);
+            else setTrailheadLongitude(value);
+            setTrailheadLabel("");
+        } else {
+            if (coordinate === "latitude") setDestinationLatitude(value);
+            else setDestinationLongitude(value);
+            setDestinationLabel("");
+        }
     }
 
     // Keep existing locations in the right roles when the travel mode changes
@@ -201,7 +170,7 @@ export default function TripForm(props) {
     }
 
     // Use the chosen trail's hiking endpoints while keeping a combined trip's driving start
-    function handleTrailSelect(trail) {
+    function applyCatalogTrail(trail) {
         setSelectedTrail(trail);
         if (trail === null) return; // Current coordinates remain available for a custom trip
 
@@ -233,7 +202,7 @@ export default function TripForm(props) {
         // Handle submission in JavaScript instead of letting the browser reload the page
         event.preventDefault();
         // Hand the current inputs to App, including a trailhead only for Drive + hike
-        props.onSubmitTrip({
+        props.submitTrip({
             origin: { lat: originLatitude, lon: originLongitude },
             destination: { lat: destinationLatitude, lon: destinationLongitude },
             ...(isCombined ? { trailhead: { lat: trailheadLatitude, lon: trailheadLongitude } } : {}),
@@ -273,30 +242,18 @@ export default function TripForm(props) {
                     destinationLatitude={destinationLatitude} destinationLongitude={destinationLongitude}
                     trailheadLatitude={trailheadLatitude} trailheadLongitude={trailheadLongitude}
                     isCombined={isCombined}
-                    onSelect={handleMapSelect}
-                    onMoveOrigin={handleOriginSelect} onMoveDestination={handleDestinationSelect}
-                    onMoveTrailhead={handleTrailheadSelect} clickTarget={mapTarget}
-                    onRemovePin={handlePinRemove} searchPoint={mapSearchPoint}
+                    setLocationFromMapClick={setLocationFromMapClick}
+                    updateStartCoordinates={updateStartCoordinates}
+                    updateTrailheadCoordinates={updateTrailheadCoordinates}
+                    updateDestinationCoordinates={updateDestinationCoordinates}
+                    clearLocationForPin={clearLocationForPin} clickTarget={mapTarget} searchPoint={mapSearchPoint}
                 />
             </section>
 
             <div className="planner-panel">
                 <div className="planner-fields" role="region" aria-label="Trip details" tabIndex={0}>
-                    {/* Show location inputs using state owned by this form */}
-                    <LocationFields label="Start" latitude={originLatitude} longitude={originLongitude}
-                        locationLabel={originLabel} onSelect={handleOriginSearchSelect}
-                        onLatitudeChange={handleLatitudeChange} onLongitudeChange={handleLongitudeChange} />
-                    {/* Include the Trailhead fields only for Drive + hike */}
-                    {isCombined && (
-                        <LocationFields label="Trailhead" latitude={trailheadLatitude} longitude={trailheadLongitude}
-                            locationLabel={trailheadLabel} onSelect={handleTrailheadSearchSelect}
-                            onLatitudeChange={handleTrailheadLatitudeChange} onLongitudeChange={handleTrailheadLongitudeChange} />
-                    )}
-                    <LocationFields label={destinationLabelText} latitude={destinationLatitude} longitude={destinationLongitude}
-                        locationLabel={destinationLabel} onSelect={handleDestinationSearchSelect}
-                        onLatitudeChange={handleDestinationLatitudeChange} onLongitudeChange={handleDestinationLongitudeChange} />
-                    <fieldset className="trip-form trip-settings">
-                        <legend>Trip settings</legend>
+                    {/* Choose the travel mode before filling the locations it needs */}
+                    <div className="trip-form">
                         <label>
                             Travel mode
                             <select value={travelMode} onChange={handleTravelModeChange}>
@@ -305,13 +262,26 @@ export default function TripForm(props) {
                                 <option value="drive-hike">Drive + hike</option>
                             </select>
                         </label>
+                    </div>
+                    {/* The endpoint tells the shared callbacks which form location to update */}
+                    <LocationFields endpoint="origin" label="Start" latitude={originLatitude} longitude={originLongitude}
+                        locationLabel={originLabel} applySearchResult={applySearchResult} updateCoordinate={updateCoordinate} />
+                    {/* Include the Trailhead fields only for Drive + hike */}
+                    {isCombined && (
+                        <LocationFields endpoint="trailhead" label="Trailhead" latitude={trailheadLatitude} longitude={trailheadLongitude}
+                            locationLabel={trailheadLabel} applySearchResult={applySearchResult} updateCoordinate={updateCoordinate} />
+                    )}
+                    <LocationFields endpoint="destination" label={destinationLabelText} latitude={destinationLatitude} longitude={destinationLongitude}
+                        locationLabel={destinationLabel} applySearchResult={applySearchResult} updateCoordinate={updateCoordinate} />
+                    <fieldset className="trip-form trip-settings">
+                        <legend>Trip settings</legend>
                         {/* Offer catalog trails for Hiking and Drive + hike */}
                         {travelMode !== "driving" && (
-                            <TrailPicker selectedTrail={selectedTrail} onSelect={handleTrailSelect} />
+                            <TrailPicker selectedTrail={selectedTrail} applyCatalogTrail={applyCatalogTrail} />
                         )}
                         {isCombined && <p className="hint">The hike starts when the drive arrives · one-way hike</p>}
                         {/* Store the combined local date and time whenever a departure choice changes */}
-                        <DepartureFields onChange={setDepartureLocal} />
+                        <DepartureFields setDepartureLocal={setDepartureLocal} />
                     </fieldset>
                 </div>
 

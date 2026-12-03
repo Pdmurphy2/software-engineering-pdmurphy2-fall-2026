@@ -14,7 +14,7 @@ export default function DepartureFields(props) {
     function updateFields(changes) {
         const nextFields = { ...fields, ...changes };
         setFields(nextFields);
-        props.onChange(departureFromFields(nextFields));
+        props.setDepartureLocal(departureFromFields(nextFields));
     }
 
     // Fill the departure fields with the local time fifteen minutes from now

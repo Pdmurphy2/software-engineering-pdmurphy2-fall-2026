@@ -39,6 +39,11 @@ export default function TripResults(props) {
         }
     }
 
+    // Select a checkpoint and bring its card into view
+    function selectCheckpointAndScroll(seq) {
+        selectCheckpoint(seq, true);
+    }
+
     // When a checkpoint link or browser history changes, select the checkpoint named in the URL
     useEffect(function () {
         // Match the URL fragment to a checkpoint or clear the selection
@@ -46,7 +51,7 @@ export default function TripResults(props) {
             const checkpoint = checkpoints.find(function (item) {
                 return window.location.hash === "#checkpoint-" + item.seq;
             });
-            if (checkpoint) selectCheckpoint(checkpoint.seq, true);
+            if (checkpoint) selectCheckpointAndScroll(checkpoint.seq);
             else setSelectedCheckpointSeq(null);
         }
         selectLinkedCheckpoint();
@@ -66,7 +71,7 @@ export default function TripResults(props) {
                     <header className="results-page-header">
                         {/* Let App focus this heading and handle the return button */}
                         <h1 id="trip-results-title" ref={props.headingRef} tabIndex={-1}>Trip results</h1>
-                        <button type="button" onClick={props.onBackToPlanner}>Back to planner</button>
+                        <button type="button" onClick={props.goBackToPlanner}>Back to planner</button>
                     </header>
                     <div className="route-summary">
                         <h2 className="visually-hidden" id="route-summary-title">Route summary</h2>
@@ -101,7 +106,7 @@ export default function TripResults(props) {
                                                 if (window.location.hash !== "#checkpoint-" + seq) {
                                                     window.history.pushState(null, "", "#checkpoint-" + seq);
                                                 }
-                                                selectCheckpoint(seq, true);
+                                                selectCheckpointAndScroll(seq);
                                             }}
                                         >
                                             Checkpoint {weatherSummary.worst_checkpoint_seq + 1}
@@ -142,7 +147,7 @@ export default function TripResults(props) {
                         route={route}
                         checkpoints={checkpoints}
                         selectedCheckpointSeq={selectedCheckpointSeq}
-                        onSelectCheckpoint={function (seq) { selectCheckpoint(seq, true); }}
+                        selectCheckpointAndScroll={selectCheckpointAndScroll}
                     />
                 </div>
 

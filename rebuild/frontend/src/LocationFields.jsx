@@ -6,8 +6,8 @@ export default function LocationFields(props) {
     return (
         <fieldset className="trip-form">
             <legend>{props.label}</legend>
-            {/* Send the chosen search result to the handler supplied by TripForm */}
-            <LocationSearch label={props.label} onSelect={props.onSelect} />
+            {/* Pass the endpoint and TripForm's callback through to the search box */}
+            <LocationSearch endpoint={props.endpoint} label={props.label} applySearchResult={props.applySearchResult} />
             {/* Show the chosen name, the filled coordinate pair, or a message that no location is selected */}
             <p className="location-selection" role="status">
                 {props.locationLabel || (props.latitude !== "" && props.longitude !== ""
@@ -17,16 +17,20 @@ export default function LocationFields(props) {
             <details className="coordinate-editor" onInvalidCapture={function (event) { event.currentTarget.open = true; }}>
                 <summary>Edit {lowerLabel} coordinates</summary>
                 <div className="coordinate-fields">
-                    {/* Show coordinates as text in degrees and let TripForm handle input changes */}
+                    {/* Tell TripForm which location and coordinate the user edited */}
                     <label>
                         Latitude
                         <input type="number" required step="any" min="-90" max="90" value={props.latitude}
-                            onChange={props.onLatitudeChange} />
+                            onChange={function (event) {
+                                props.updateCoordinate(props.endpoint, "latitude", event.target.value);
+                            }} />
                     </label>
                     <label>
                         Longitude
                         <input type="number" required step="any" min="-180" max="180" value={props.longitude}
-                            onChange={props.onLongitudeChange} />
+                            onChange={function (event) {
+                                props.updateCoordinate(props.endpoint, "longitude", event.target.value);
+                            }} />
                     </label>
                 </div>
             </details>

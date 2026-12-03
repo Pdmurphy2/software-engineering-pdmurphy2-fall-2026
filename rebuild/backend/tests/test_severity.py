@@ -30,11 +30,18 @@ class SeverityTests(unittest.TestCase):
             self.slot["weather_code"] = code
             self.assertIsNone(score_slot(self.slot, "driving"))
 
-    def test_fog_and_freezing_rain_score_higher_for_driving(self):
-        for code, hiking, driving in ((45, 1, 2), (48, 1, 2), (66, 3, 4)):
+    def test_fog_scores_higher_for_driving(self):
+        for code in (45, 48):
             self.slot["weather_code"] = code
-            self.assertEqual(score_slot(self.slot, "hiking"), hiking)
-            self.assertEqual(score_slot(self.slot, "driving"), driving)
+            self.assertEqual(score_slot(self.slot, "hiking"), 1)
+            self.assertEqual(score_slot(self.slot, "driving"), 2)
+
+    def test_winter_precipitation_ratings_apply_to_both_modes(self):
+        for code, expected in ((56, 4), (57, 4), (66, 4), (67, 4), (73, 3), (75, 4), (86, 4)):
+            with self.subTest(code=code):
+                self.slot["weather_code"] = code
+                self.assertEqual(score_slot(self.slot, "hiking"), expected)
+                self.assertEqual(score_slot(self.slot, "driving"), expected)
 
     def test_wind_thresholds_include_the_exact_boundary_for_each_mode(self):
         for mode, thresholds in (("driving", (35, 50, 65)), ("hiking", (25, 40, 55))):

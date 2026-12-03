@@ -34,10 +34,10 @@ and its Compose network. The named database volume stays, so the trail catalog s
 - `backend/main.py` defines the FastAPI application and its request handlers.
 - `backend/schemas.py` describes required trip fields and validates their values.
 - `backend/routing.py` requests routes from openrouteservice and reads their path and totals.
-- `backend/geocoding.py` searches place names and addresses and returns labeled coordinates.
+- `backend/place_search.py` searches place names and addresses and returns labeled coordinates.
 - `backend/trails.py` reads trail records from PostgreSQL using Psycopg and a parameterized SQL query.
 - `backend/sql/001_trails.sql` creates the catalog table and inserts its five starting records.
-- `backend/geo.py` measures horizontal distances between geographic route points.
+- `backend/distance.py` measures horizontal distances between geographic route points.
 - `backend/hiking.py` calculates hiking time from those distances and elevation changes.
 - `backend/driving.py` shares provider instruction times across driving route points.
 - `backend/checkpoints.py` places departure, fifteen-minute, and arrival checkpoints.
@@ -232,12 +232,14 @@ Missing values remain null. A weather-provider failure preserves the route and m
 unavailable. The page notes that fifteen-minute values may be interpolated from hourly forecasts;
 it does not claim a specific native-data horizon.
 
-The endpoint rates each reading using the reference design's default condition-code, wind,
-temperature, precipitation-rate, and visibility rules. Levels are Clear (0), Light (1), Moderate (2),
+The endpoint rates each reading using condition-code, wind, temperature, precipitation-rate, and
+visibility rules. Levels are Clear (0), Light (1), Moderate (2),
 Severe (3), Dangerous (4), and Unknown (null). The highest matching rule wins. Rules differ by
-driving/hiking mode; unknown condition codes produce Unknown rather than Clear. Code 97 is included
-with the other thunderstorm codes. Precipitation is multiplied by four to compare its hourly-equivalent
-rate to the reference threshold; the displayed value remains the original fifteen-minute sum.
+driving/hiking mode. Heavy snow, heavy snow showers, freezing rain, and freezing drizzle rate
+Dangerous in both modes. Moderate snow starts at Severe. Unknown condition codes produce Unknown.
+Code 97 is included with the other thunderstorm codes. Precipitation is multiplied by four to compare
+its hourly-equivalent rate to the reference threshold. The displayed value is the original
+fifteen-minute sum.
 
 Each weather window gains `severity`, `severity_label`, `worst_slot`, and `partial_data`.
 Equal slot ratings prefer more precipitation, then stronger gusts, then the earlier reading.
@@ -246,7 +248,7 @@ the known rating is high. The response's `weather_summary` reports severity, its
 checkpoint sequence and forecast timestamp, and counts of unknown/partially known checkpoints.
 Equal checkpoint ratings keep the first in route order; the page links to that checkpoint.
 
-These are fixed project defaults from the reference design; admin editing, lightning-potential
+These are fixed project rules based on the reference design. Admin editing, lightning-potential
 rules, official alerts, detailed resolution labels, retries, and database caching remain later work.
 Arrivals outside the returned forecast coverage show unavailable or partial weather.
 
@@ -359,7 +361,7 @@ From this directory, with Docker running:
 make test
 ```
 
-This starts the database, builds a temporary API container, and runs 89 unittest tests through
+This starts the database, builds a temporary API container, and runs 90 unittest tests through
 FastAPI's TestClient. It supplies TEST_DATABASE_URL so the PostgreSQL tests run too.
 The tests cover accepted trips, invalid coordinates, required fields, travel modes, timezone
 conversion, departure limits, and the endpoint's required HTTP method. Routing tests use recorded

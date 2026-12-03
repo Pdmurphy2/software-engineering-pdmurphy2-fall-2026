@@ -10,10 +10,12 @@ export default function RouteMap(props) {
     // Keep the page element, live markers, and current selection callback between renders
     const containerRef = useRef(null);
     const markersRef = useRef(new Map());
-    const onSelectRef = useRef(props.onSelectCheckpoint);
+    const selectCheckpointAndScrollRef = useRef(props.selectCheckpointAndScroll);
 
     // Let existing marker listeners call the latest selection function supplied by TripResults
-    useEffect(function () {onSelectRef.current = props.onSelectCheckpoint;}, [props.onSelectCheckpoint]);
+    useEffect(function () {
+        selectCheckpointAndScrollRef.current = props.selectCheckpointAndScroll;
+    }, [props.selectCheckpointAndScroll]);
 
     // Build the map for the supplied trip without rebuilding it when checkpoint selection changes
     useEffect(function () {
@@ -63,7 +65,7 @@ export default function RouteMap(props) {
             }).addTo(map);
             marker.on("click", function () {
                 // Ask TripResults to select this checkpoint and scroll to its card
-                onSelectRef.current?.(checkpoint.seq);
+                selectCheckpointAndScrollRef.current?.(checkpoint.seq);
             });
             const element = marker.getElement();
             element.setAttribute("aria-label", label);

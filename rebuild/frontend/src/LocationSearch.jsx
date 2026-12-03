@@ -18,7 +18,7 @@ export default function LocationSearch(props) {
         };
     }, []);
 
-    // Store the new text and clear the previous search
+    // Store the text as you type and clear the previous search
     function handleQueryChange(event) {
         requestRef.current?.abort();
         requestRef.current = null;
@@ -68,11 +68,13 @@ export default function LocationSearch(props) {
             if (requestRef.current !== controller) return;
             setPlaces(result);
             setMessage(result.length === 0 ? "No matches found — try a town, state, or fuller address" : "Choose a result to fill the coordinates");
-        } catch (error) {
+        } 
+        catch (error) {
             // Ignore cancelled or outdated searches and show other search errors
             if (requestRef.current !== controller || error.name === "AbortError") return;
             setMessage(error.message);
-        } finally {
+        } 
+        finally {
             // Finish the loading state only if this is still the current search
             if (requestRef.current === controller) {
                 requestRef.current = null;
@@ -84,7 +86,7 @@ export default function LocationSearch(props) {
     // Pass the chosen place back to the form and clear the search
     function handleSelect(place) {
         // The place includes a label and named latitude and longitude in degrees
-        props.onSelect(place);
+        props.applySearchResult(props.endpoint, place);
         setQuery("");
         setPlaces([]);
         setMessage("");

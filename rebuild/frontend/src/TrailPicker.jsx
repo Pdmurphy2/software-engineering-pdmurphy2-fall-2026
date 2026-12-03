@@ -36,9 +36,11 @@ export default function TrailPicker(props) {
                 if (!Array.isArray(result)) throw new Error("The trail catalog returned unreadable results");
                 // Ignore results if this request was cancelled while we waited
                 if (!controller.signal.aborted) setTrails(result);
-            } catch (error) {
+            } 
+            catch (error) {
                 if (!controller.signal.aborted) setErrorMessage(error.message);
-            } finally {
+            } 
+            finally {
                 if (!controller.signal.aborted) setIsLoading(false);
             }
         }
@@ -49,7 +51,7 @@ export default function TrailPicker(props) {
     // Send the choice to TripForm and close the chooser
     function handleSelect(trail) {
         // Pass the trail with its named endpoints, or null for custom locations
-        props.onSelect(trail);
+        props.applyCatalogTrail(trail);
         setQuery("");
         // Close the choices and move keyboard focus back to the visible summary
         detailsRef.current.open = false;

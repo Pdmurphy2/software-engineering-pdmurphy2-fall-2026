@@ -47,7 +47,7 @@ export default function LocationMap(props) {
             if (point !== null) {
                 // Select this pin before the form advances its placement choice
                 setSelectedPin(props.clickTarget);
-                props.onSelect(point); 
+                props.setLocationFromMapClick(point);
             }
         }
         map.on("click", handleClick);
@@ -55,7 +55,7 @@ export default function LocationMap(props) {
             // Remove the old click handler before replacing it or removing the map
             map.off("click", handleClick);
         };
-    }, [props.onSelect, props.clickTarget]);
+    }, [props.setLocationFromMapClick, props.clickTarget]);
 
     // Delete the selected pin only when the keyboard event comes from inside the map
     useEffect(function () {
@@ -70,7 +70,7 @@ export default function LocationMap(props) {
             // Let the form clear this point, then keep keyboard focus on the map
             event.preventDefault();
             event.stopPropagation();
-            props.onRemovePin(selectedPin);
+            props.clearLocationForPin(selectedPin);
             setSelectedPin(null);
             container.focus({ preventScroll: true });
         }
@@ -78,16 +78,16 @@ export default function LocationMap(props) {
         return function () {
             container.removeEventListener("keydown", handleDelete);
         };
-    }, [selectedPin, props.onRemovePin]);
+    }, [selectedPin, props.clearLocationForPin]);
 
     // Add, move, or remove pins to match the coordinates currently stored by TripForm
     useEffect(function () {
         const map = mapRef.current;
         // TripForm stores coordinates as text in degrees and calls Start "origin" in code
         const endpoints = [
-            { key: "origin", label: "Start", style: "start", letter: "S", lat: props.originLatitude, lon: props.originLongitude, onMove: props.onMoveOrigin },
-            { key: "trailhead", label: "Trailhead", style: "trailhead", letter: "T", lat: props.isCombined ? props.trailheadLatitude : "", lon: props.isCombined ? props.trailheadLongitude : "", onMove: props.onMoveTrailhead },
-            { key: "destination", label: props.isCombined ? "Hike destination" : "Destination", style: "destination", letter: props.isCombined ? "H" : "D", lat: props.destinationLatitude, lon: props.destinationLongitude, onMove: props.onMoveDestination },
+            { key: "origin", label: "Start", style: "start", letter: "S", lat: props.originLatitude, lon: props.originLongitude, updateCoordinates: props.updateStartCoordinates },
+            { key: "trailhead", label: "Trailhead", style: "trailhead", letter: "T", lat: props.isCombined ? props.trailheadLatitude : "", lon: props.isCombined ? props.trailheadLongitude : "", updateCoordinates: props.updateTrailheadCoordinates },
+            { key: "destination", label: props.isCombined ? "Hike destination" : "Destination", style: "destination", letter: props.isCombined ? "H" : "D", lat: props.destinationLatitude, lon: props.destinationLongitude, updateCoordinates: props.updateDestinationCoordinates },
         ];
 
         // Check each possible pin against the coordinates in the form
@@ -97,10 +97,8 @@ export default function LocationMap(props) {
             const lon = Number(endpoint.lon);
             let marker = markersRef.current[endpoint.key];
 
-            // Reject blank, invalid, or out-of-range coordinates
-            // Check the original text for blanks because Number("") gives zero, a valid coordinate
-            if (endpoint.lat === "" || endpoint.lon === "" || !Number.isFinite(lat) || !Number.isFinite(lon)
-                || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+            // Reject blank, invalid, or out-of-range coordinates. Check the original text for blanks because Number("") gives zero, a valid coordinate
+            if (endpoint.lat === "" || endpoint.lon === "" || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
                 // Remove the pin if it exists, clear its stored entry, and move on to the next location
                 marker?.remove();
                 delete markersRef.current[endpoint.key];
@@ -117,7 +115,7 @@ export default function LocationMap(props) {
                     icon: icon,
                     title: endpoint.label + " — drag to move; Delete or Backspace to remove",
                     draggable: true,
-                    autoPan: false,
+                    autoPan: true,
                 }).addTo(map);
                 markersRef.current[endpoint.key] = marker;
                 marker.getElement().setAttribute("aria-label", endpoint.label + " location");
@@ -146,13 +144,14 @@ export default function LocationMap(props) {
                     return;
                 }
                 setSelectedPin(endpoint.key);
-                endpoint.onMove(point);
+                // Ask TripForm to save the coordinates for the pin that moved
+                endpoint.updateCoordinates(point);
             });
         }
         // Leave the map's center and zoom alone when pins are updated
     }, [props.originLatitude, props.originLongitude, props.destinationLatitude, props.destinationLongitude,
         props.trailheadLatitude, props.trailheadLongitude, props.isCombined,
-        props.onMoveOrigin, props.onMoveDestination, props.onMoveTrailhead]);
+        props.updateStartCoordinates, props.updateDestinationCoordinates, props.updateTrailheadCoordinates]);
 
     // Give the selected pin a visible ring and tell assistive tools that it is selected
     useEffect(function () {

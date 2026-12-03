@@ -2,7 +2,7 @@
 
 import math
 
-from backend.geo import horizontal_distance_m
+from backend.distance import horizontal_distance_m
 
 
 # Modeling choices from the reference build, with their units kept in the names

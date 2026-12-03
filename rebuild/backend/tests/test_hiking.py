@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 import unittest
 
-from backend.geo import horizontal_distance_m
+from backend.distance import horizontal_distance_m
 from backend.hiking import cumulative_hiking_times
 
 

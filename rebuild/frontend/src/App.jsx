@@ -56,8 +56,13 @@ export default function App() {
         setPage(nextPage);
     }
 
+    // Return to the planner with the current form inputs
+    function goBackToPlanner() {
+        navigateTo("planner");
+    }
+
     // Plan the trip using the values collected by TripForm
-    async function handleTripSubmit(tripInputs) {
+    async function submitTrip(tripInputs) {
         // Clear the previous results and show that planning has started
         setMessage("Finding a route...");
         setRoute(null);
@@ -102,7 +107,7 @@ export default function App() {
             {/* Hide the planner on results while keeping its inputs, pins, and map view for when we return */}
             <section className="planner-workspace" aria-label="Trip planner" hidden={isResultsPage}>
                 <TripForm
-                    onSubmitTrip={handleTripSubmit}
+                    submitTrip={submitTrip}
                     isSubmitting={isSubmitting}
                     message={message}
                 />
@@ -118,13 +123,13 @@ export default function App() {
                             checkpoints={checkpoints}
                             weatherSummary={weatherSummary}
                             headingRef={resultsHeadingRef}
-                            onBackToPlanner={function () { navigateTo("planner"); }}
+                            goBackToPlanner={goBackToPlanner}
                         />
                     ) : (
                         <div className="panel">
                             <div className="results-page-header">
                                 <h1 id="trip-results-title" ref={resultsHeadingRef} tabIndex={-1}>Trip results</h1>
-                                <button type="button" onClick={function () { navigateTo("planner"); }}>Back to planner</button>
+                                <button type="button" onClick={goBackToPlanner}>Back to planner</button>
                             </div>
                             <h2>No trip to display</h2>
                             <p>Return to the planner and submit a trip to see its route and weather</p>

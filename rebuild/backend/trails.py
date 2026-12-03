@@ -32,8 +32,7 @@ def find_trails(query: str = "") -> list[dict]:
             # Parameters keep user text separate from SQL commands; empty text matches every name
             rows = connection.execute(
                 """
-                SELECT id, name, region, trailhead_lat, trailhead_lon,
-                       destination_lat, destination_lon, distance_m, elevation_gain_m
+                SELECT id, name, region, trailhead_lat, trailhead_lon, destination_lat, destination_lon, distance_m, elevation_gain_m
                 FROM trails
                 WHERE strpos(lower(name), lower(%s)) > 0
                 ORDER BY name
