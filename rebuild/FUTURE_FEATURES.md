@@ -1,14 +1,14 @@
-# Future features for Route Weather Planner
+# Route Weather Planner roadmap
 
-The rebuild covers the full trip workflow for driving, hiking, and driving to a hike. It estimates
-when a traveler will reach each checkpoint and shows the forecast around that time. I focused the
-rebuild on a smaller set of features I could test and explain end to end. After graduation, I want to
-expand how people find routes and bring back parts of the earlier app.
+Route Weather Planner supports driving, hiking, and driving to a hike. The next areas of work are
+trail discovery, route choice, and bringing selected features from the reference implementation
+into the active app. This roadmap describes proposals. See the [run guide](README.md) for current
+behavior.
 
 ## Find trails across Colorado
 
-The current catalog has five curated Colorado hikes. I'd like users to search for trails statewide,
-highlight a matching trail on the map, and choose where they want to start and finish. A long trail
+The current catalog has five curated Colorado hikes. Add statewide search so users can highlight a
+matching trail on the map and choose where they want to start and finish. A long trail
 can have several access points, so choosing the endpoints is part of planning the hike. Colorado
 Parks and Wildlife's statewide trail data is a starting point for mapping those choices.
 [Colorado Parks and Wildlife trail dataset](https://geodata-cpw.hub.arcgis.com/datasets/CPW%3A%3Acpw-trails-shapefile-download/about)
@@ -22,7 +22,7 @@ to travel and see where a forecast hazard falls along it.
 
 ## Bring back features from the reference app
 
-| Feature | What I'd bring into the rebuild |
+| Feature | Proposed behavior |
 | --- | --- |
 | Accounts | Registration, login, logout, and restoring the signed-in session. Keep trip planning available to guests. |
 | Trail ratings and favorites | Let signed-in users rate trails and keep a favorites list. Show the average rating and rating count in the catalog. |

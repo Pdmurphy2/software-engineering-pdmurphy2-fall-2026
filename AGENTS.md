@@ -3,9 +3,9 @@
 How the human (Pat) and the agent (Claude) work together in this repository.
 Repository mechanics — stack, how to run things, current status — live in `CLAUDE.md`.
 
-This project follows the course field guide at
-https://wmacevoy.github.io/software-engineering-wmacevoy-fall-2026/, and this file borrows its
-shape from that repo's own `AGENTS.md`. Two differences, stated up front so neither of us has to
+This project draws on the course's
+[Software Engineering Field Guide](https://wmacevoy.github.io/software-engineering-wmacevoy-fall-2026/software-engineering-field-guide.html),
+and this file borrows its shape from that repo's own `AGENTS.md`. Two differences, stated up front so neither of us has to
 guess later: this is a solo project, not a team, so "review" means Pat reading a diff before it's
 committed, not a pull request; and there is no CI-enforced conformance checker or commit-signing
 registry here — the discipline is the conversation itself.
@@ -23,11 +23,11 @@ registry here — the discipline is the conversation itself.
   `reference/`. Preserved source comments and historical notes use that folder as their project root.
   The existing feature list and one-week scope describe the reference build, not rebuild progress.
 
-## Why this repo exists
+## Project goal
 
-Pat needs to explain this code, unrehearsed, in a mock software engineering interview. Working code
-he cannot explain is a liability here, not an asset. Every choice below optimizes for comprehension
-first, completeness second.
+Build a route weather planner that Pat can understand, test, and maintain. Keep the path from a
+user action to the backend response easy to follow. Prefer a small feature with clear behavior
+and useful checks over adding more scope.
 
 ## Who owns this
 

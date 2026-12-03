@@ -979,3 +979,72 @@ Use the backend rating directly and fall back to unknown when it is missing, pre
 ## 2026-11-23 — map pin validation comments
 
 While walking through LocationMap.jsx, Pat asked for comments that separate the coordinate check from removing a pin and moving on
+
+## 2026-11-27 — names for functions passed to frontend components
+
+Pat found the map drag handler hard to trace because the same function had three different names
+TripForm now defines and passes `updateStartCoordinates` under the same name, with matching names for Trailhead and Destination
+The shared drag loop calls `endpoint.updateCoordinates` and names TripForm in the comment so the owner is visible at the call
+Other named callbacks also match their props where a child has one specific action
+Shared location fields use `applySearchResult`, `updateLatitude`, and `updateLongitude` for all three locations
+The 11 planning tests and production build pass
+An offline browser check with mocked API responses covered placing, dragging, and deleting pins, search, manual coordinates, catalog selection, departure, combined planning, checkpoint selection, and returning to the planner
+
+## 2026-11-27 — driving time comments for studying
+
+Pat asked for plain-English block comments after working through how driving instructions become elapsed times
+The comments explain why each instruction picks up the previous elapsed time, how it splits seconds by distance, and how the final times match the provider's route total
+The Python syntax tree matches the committed version, and all 15 driving and checkpoint tests pass
+
+## 2026-11-27 — clearer backend module names
+
+Renamed `geo.py` to `distance.py` and `geocoding.py` to `place_search.py` so the math and the place lookup are easier to find
+Updated the rebuild imports and current documentation to use the new names
+All 89 backend tests pass through Docker, including the PostgreSQL checks
+
+## 2026-11-27 — weather severity comments for studying
+
+Added block comments that trace a reading from its condition code and measurement cutoffs through checkpoint ranking and the trip summary
+The Python syntax tree matches the committed version, and all 14 severity tests pass
+
+## 2026-11-27 — heavy snow severity for driving (FR-22)
+
+Pat chose Dangerous for heavy snow and heavy snow showers while driving because heavy snowfall can reduce traction and visibility
+Codes 75 and 86 now use the driving adjustment that already covers freezing precipitation
+The regression test first failed for both heavy snow codes and checks that moderate snow and the hiking base ratings are Severe
+All 90 backend tests pass through Docker, including the PostgreSQL checks
+
+## 2026-11-27 — winter precipitation severity for hiking (FR-22)
+
+Pat chose Dangerous for heavy snow, heavy snow showers, freezing rain, and freezing drizzle in both modes because snow can obscure a trail and ice can cause a fall
+Moved the six codes into the shared Dangerous ratings and kept moderate snow at Severe
+Expanded the regression test to cover all seven codes in both modes. It first failed for the six hiking codes due for an upgrade
+All 90 backend tests pass through Docker, including the PostgreSQL checks
+
+## 2026-11-28 — matching names through the shared location fields (FR-1, FR-2)
+
+The search walkthrough exposed a remaining alias where TripForm passed a different named handler for each location
+TripForm now passes `applySearchResult` and `updateCoordinate` by name with a separate endpoint that identifies Start, Trailhead, or Destination
+Search results and map clicks share the same location update and picker advancement logic
+The 11 frontend tests and production build pass. A DOM check with mocked search results also covered all three location fields, map clicks, and when coordinate edits preserve or clear a catalog choice
+
+## 2026-11-28 — post-graduation feature ideas
+
+Pat asked for a short document to discuss the app's future with his professor
+Recorded statewide trail discovery, alternative routes, features to bring back from the reference app, and practical follow-ups in `rebuild/FUTURE_FEATURES.md`
+Linked the document from the root README
+
+## 2026-11-30 — checkpoint comments for interview review
+
+Added short comments for input checks, checkpoint timing, distance, elevation, ETA, and date line handling
+Put Pat's minute-12 to minute-20 example beside the calculation that places the minute-15 checkpoint three eighths of the way along the segment
+
+## 2026-12-01 — travel mode first in the planner
+
+Moved Travel mode above Start so users choose the mode before filling the locations it requires
+
+## 2026-12-03 — project documentation
+
+Updated the landing page, run guide, maintainer guide, and roadmap to describe the running app
+Mapped the course field guide to the project's requirements, design, tests, roadmap, findings, and review process
+Kept the original specifications and decision records linked as background for the active app
